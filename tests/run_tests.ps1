@@ -4039,6 +4039,21 @@ function Test-AniGifUcCompat {
     }
 }
 
+function Test-B981StrConvUdtFixed {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] strconv-udt-fixed-b981 ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b981_strconv_udt_fixed.ps1" 2>&1
+    # fixture registration for vbp_fixture_census: tests\b981_strconv_udt_fixed.vbp
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-DeclAliasGuard {
     $script:total++
     Write-Host -NoNewline "  [STATIC] decl_alias_guard ... "
@@ -21278,6 +21293,15 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     Add-BasTest "b975_animatedchart_runtime" "$Tests\b975_animatedchart_runtime.bas" $b975AnimatedExpected
     Add-BasTest "b975_animatedchart_runtime_x86" "$Tests\b975_animatedchart_runtime.bas" $b975AnimatedExpected -Arch "x86"
 
+    # b981: StrConv(UDT 内联定长 Byte 数组, vbUnicode) 回归 (CSInternetTools CIpHelper)
+    $b981StrConvExpected = @(
+        "B981-DIRECT=ABC",
+        "B981-WITH=ABC",
+        "B981-DONE"
+    )
+    Add-BasTest "b981_strconv_udt_fixed" "$Tests\b981_strconv_udt_fixed.bas" $b981StrConvExpected
+    Add-BasTest "b981_strconv_udt_fixed_x86" "$Tests\b981_strconv_udt_fixed.bas" $b981StrConvExpected -Arch "x86"
+
     # B5 回归: 本工程类实例**变量**传进晚绑定 COM 实参 (Dictionary.Add).
     # 修复前实测 `Dim h As bHello: d.Add "x", h` → 0xC0000005 (裸 vb6_cls_bHello*
     # 被当作 VT_DISPATCH, 对端 AddRef 读首字段 __comObj 当 vtable).
@@ -21961,6 +21985,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-NewEnumOfCompat }
     if (Enter-StaticShard) { Test-AnimatedChartCompat }
     if (Enter-StaticShard) { Test-AniGifUcCompat }
+    if (Enter-StaticShard) { Test-B981StrConvUdtFixed }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

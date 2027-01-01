@@ -863,6 +863,9 @@ struct vb6_SafeArray1D; // forward declaration
 struct vb6_SafeArray1D* vb6_StringToByteArray(BSTR text);
 struct vb6_SafeArray1D* vb6_StrConvToByteArray(BSTR text, int32_t conversion, int32_t localeID);
 BSTR   vb6_StrConvFromByteArray(struct vb6_SafeArray1D* arr, int32_t conversion, int32_t localeID);
+// b981: UDT 内联定长 Byte 数组 (C 字段是裸 uint8_t[N], 不是 SafeArray1D*)
+// 的 StrConv(ba, vbUnicode/vbFromUnicode). 调用点传数组首址 + sizeof 字节数.
+BSTR   vb6_StrConvFromFixedBytes(const uint8_t* data, int32_t byteCount, int32_t conversion, int32_t localeID);
 // Fix 140: Byte() -> BSTR (UTF-16LE 字节直读) 与 Byte() 数据指针.
 //   vb6_ByteArrayToString(arr): 把 arr->data 当作 UTF-16LE 宽字符串还原为 BSTR.
 //     与 vb6_StringToByteArray 互逆 (原始内存字节, 非 ANSI 转码).

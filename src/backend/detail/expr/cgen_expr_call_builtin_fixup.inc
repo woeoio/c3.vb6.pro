@@ -726,6 +726,62 @@ static const char* const kOD_Randomize[]   = { "0.0" };
         if (knownByteArrayVars_.count(lower) || classByteArrayMembers_.count(lower)) {
             callee = "vb6_StrConvFromByteArray";
         }
+        // b981: UDT 内联定长 Byte 数组字段 (C 里是裸 uint8_t[N], 不是 SafeArray1D*)。
+        // 例如 CSInternetTools CIpHelper 的 `StrConv(.bDescr, vbUnicode)` / `.wszName`:
+        // 旧路把它当标量包成 vb6_CStrByte(ptr) 或裸传 BSTR 形参, 运行期按 BSTR
+        // 读数组前 4 字节当长度 -> MultiByteToWideChar 读野指针 0xC0000005.
+        // 改走收首址 + sizeof 宽度的固定字节缓冲 helper (与动态 Byte() 同语义).
+        if (callee == "vb6_StrConv" && node.positional.size() >= 1 && node.positional[0]) {
+            const ASTNode* a0 = node.positional[0].get();
+            std::string ownerUdt, memName;
+            if (a0->kind == ASTNodeKind::WithMemberExpr) {
+                if (!withObjectInfoStack_.empty() && !withObjectVars_.empty()
+                    && withObjectInfoStack_.back().kind == WithObjKind::Unknown) {
+                    auto itW = knownUdtVars_.find(Symbol::toLower(withObjectVars_.back()));
+                    if (itW != knownUdtVars_.end()) ownerUdt = itW->second;
+                }
+                memName = static_cast<const WithMemberExpr*>(a0)->memberName;
+            } else if (a0->kind == ASTNodeKind::MemberAccessExpr) {
+                auto* ma = static_cast<const MemberAccessExpr*>(a0);
+                if (ma->object) ownerUdt = inferUdtTypeOfExpr(*ma->object);
+                memName = ma->memberName;
+            }
+            const std::string kUdtPrefix = "vb6_type_";
+            bool fixedByte = false;
+            if (ownerUdt.size() > kUdtPrefix.size()
+                && ownerUdt.compare(0, kUdtPrefix.size(), kUdtPrefix) == 0
+                && !memName.empty()) {
+                Symbol* udtSym = lookupTypeSymbol(ownerUdt.substr(kUdtPrefix.size()));
+                if (udtSym && udtSym->kind == SymbolKind::UserDefinedType) {
+                    const std::string memLower = Symbol::toLower(memName);
+                    for (const auto& mi : udtSym->udtMembers) {
+                        if (Symbol::toLower(mi.name) == memLower) {
+                            fixedByte = (mi.type == Vb6Type::Byte
+                                         && !mi.isArrayDynamic && mi.arraySize > 0);
+                            break;
+                        }
+                    }
+                }
+            }
+            if (fixedByte) {
+                // sizeof 直接问 C 数组字段本身, 只在实参文本是纯成员链时使用
+                bool simpleChain = true, hasIdent = false;
+                for (char ch : args[0]) {
+                    const unsigned char uch = (unsigned char)ch;
+                    if (std::isalnum(uch) || ch == '_') { hasIdent = true; continue; }
+                    if (ch == ' ' || ch == '.' || ch == '-' || ch == '>') continue;
+                    simpleChain = false;
+                    break;
+                }
+                if (simpleChain && hasIdent) {
+                    const std::string conv = args.size() > 1 ? args[1] : "0";
+                    const std::string loc = args.size() > 2 ? args[2] : "0";
+                    lastExpr_ = "vb6_StrConvFromFixedBytes((const uint8_t*)(" + args[0]
+                              + "), (int32_t)sizeof(" + args[0] + "), " + conv + ", " + loc + ")";
+                    return;
+                }
+            }
+        }
     }
     // C30-10 第五十刀: `Abs(Single)` 走实参那一档的出口。真 VB6 SG11 `Abs(1.5!)`
     // = VarType 4 / Single；旧站只有 `vb6_Abs(double)` ⇒ `vb6_VariantFromValue(vb6_Abs(1.5f))`

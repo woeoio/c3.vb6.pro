@@ -1,0 +1,5 @@
+Type=Exe
+Module=B981StrConvUdtFixed; b981_strconv_udt_fixed.bas
+Startup="Sub Main"
+Name="B981StrConvUdtFixed"
+ExeName32="B981StrConvUdtFixed.exe"

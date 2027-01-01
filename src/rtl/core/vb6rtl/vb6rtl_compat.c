@@ -374,6 +374,45 @@ BSTR vb6_StrConvFromByteArray(struct vb6_SafeArray1D* arr, int32_t conversion, i
     return vb6_BSTR_Empty();
 }
 
+/* b981: UDT 内联定长 Byte 数组 (uint8_t field[N]) -> BSTR.
+ * 与 vb6_StrConvFromByteArray 同语义, 但首参是裸字节缓冲, 长度由调用点按
+ * 数组声明宽度给出; 不能把裸数组地址当 SafeArray1D* 读 descriptor。 */
+BSTR vb6_StrConvFromFixedBytes(const uint8_t* data, int32_t byteCount,
+                               int32_t conversion, int32_t localeID) {
+    if (!data || byteCount <= 0) return vb6_BSTR_Empty();
+    (void)localeID;
+
+    if (conversion == 64) {
+        int wcCount = MultiByteToWideChar(CP_ACP, 0, (const char*)data, byteCount, NULL, 0);
+        if (wcCount <= 0) return vb6_BSTR_Empty();
+        BSTR result = SysAllocStringLen(NULL, (UINT)wcCount);
+        if (!result) return vb6_BSTR_Empty();
+        MultiByteToWideChar(CP_ACP, 0, (const char*)data, byteCount, result, wcCount);
+        return result;
+    }
+
+    if (conversion == 128) {
+        int wcCount = byteCount / 2;
+        if (wcCount <= 0) return vb6_BSTR_Empty();
+        wchar_t* wtmp = (wchar_t*)malloc((size_t)wcCount * sizeof(wchar_t));
+        if (!wtmp) return vb6_BSTR_Empty();
+        memcpy(wtmp, data, (size_t)wcCount * sizeof(wchar_t));
+        int ansiLen = WideCharToMultiByte(CP_ACP, 0, wtmp, wcCount, NULL, 0, NULL, NULL);
+        if (ansiLen <= 0) { free(wtmp); return vb6_BSTR_Empty(); }
+        char* ansi = (char*)malloc((size_t)ansiLen);
+        if (!ansi) { free(wtmp); return vb6_BSTR_Empty(); }
+        WideCharToMultiByte(CP_ACP, 0, wtmp, wcCount, ansi, ansiLen, NULL, NULL);
+        free(wtmp);
+        BSTR result = SysAllocStringLen(NULL, (UINT)ansiLen);
+        if (!result) { free(ansi); return vb6_BSTR_Empty(); }
+        for (int i = 0; i < ansiLen; i++) result[i] = (wchar_t)(unsigned char)ansi[i];
+        free(ansi);
+        return result;
+    }
+
+    return vb6_BSTR_Empty();
+}
+
 
 // <vbeclipse>: 按 elemType 读"字符串数组"的一个槽位。VB6 里 Join/Filter 的源数组必须是
 // 字符串数组 —— 可以是 `Dim s() As String` (槽 = BSTR), 也可以是 `Array("a","b")` 这种
