@@ -22,6 +22,7 @@
 #          ucSlider.ctl 首编前置修复 —— 两枚的内在函数形参是 BSTR，不登记就发码里裸交 VARIANT)。
 #          Clipboard_SetText 那一行是 GUISample frmMain:574 `Clipboard.SetText ActiveForm.rtfText.SelRTF`
 #          的 VARIANT→BSTR 折算处, 产物侧现在编得过; 它单独钉住, 防止行数再随时间漂。
+#          b989 新增 vb6_Width 一行（Call Width(1, 80) 的字面/变体实参折算）。
 #       R3 站点次序仍是「先问那张表、答不出才回落」，且回落只此一处;
 #       R4 census 两头各钉一份名单 (识别表里没有 callee 的 8 枚 + 两级都没答案的 37 枚; b988 added Error / IMEStatus / InStrB / Reset);
 #       R5 判据两头都在 (b433 两片 cell、期望表 12 行、夹具 12 针、本哨兵已登记**且被调用**)。
@@ -88,7 +89,7 @@ foreach ($r in $rows) {
 }
 $dups = 0
 foreach ($kk in $keys.Keys) { if ($keys[$kk] -gt 1) { $dups++ } }
-Want 'R2 row count' $rows.Count 31 '那张表现有 31 行 (10 通用 + FormatDateTime + 账 #433 §B207 补的 10 枚日期形参 + 账 #305 第三百三十刀补的 Clipboard_SetText + 2026-11-08 补的 UserControl.TextWidth/TextHeight + App.StartLogging/LogEvent + b976 补的 UserControl.Print); 加了人就来这里把计数与台账一起改 (减人更要改)'
+Want 'R2 row count' $rows.Count 32 '那张表现有 32 行 (10 通用 + FormatDateTime + 账 #433 §B207 补的 10 枚日期形参 + 账 #305 第三百三十刀补的 Clipboard_SetText + 2026-11-08 补的 UserControl.TextWidth/TextHeight + App.StartLogging/LogEvent + b976 补的 UserControl.Print + b989 补的 vb6_Width); 加了人就来这里把计数与台账一起改 (减人更要改)'
 Want 'R2 Clipboard_SetText row as shipped' (C '{"vb6_Clipboard_SetText", {"BSTR", "int32_t"}}' $B176) 1 '这一行必须是 BSTR,int32_t: RTL 原型是 void vb6_Clipboard_SetText(BSTR text, int32_t format); 撤掉 = GUISample 的 Clipboard.SetText 实参又裸交 vb6_VARIANT (cl C2440)'
 Want 'R2 duplicate keys' $dups 0 '同一枚 callee 登记两行 = 后一行没人读，前一行骗人'
 Want 'R2 vb6_ prefix' $badPrefix 0 '键是发码里的 callee 名，裸名当键永远答不出'

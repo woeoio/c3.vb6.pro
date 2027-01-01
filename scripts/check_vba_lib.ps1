@@ -22,8 +22,9 @@
 #   R8 function wiring: semantic builtins, backend ident table, RTL declarations and
 #      definitions, VBA.Calendar global, CallByName uses COM DISPATCH flags.
 #   R9 fixture + harness registration.
-#   R10 b989 Call Width(1, 80) wiring (semantic builtin, backend table, shadow
-#      guard, semantic void-value guard, RTL declaration/definition, fixture).
+#   R10 b989 Call Width(1, 80) wiring (backend ident table, shadow guard, formal
+#      kinds table, RTL declaration/definition, fixture; Width stays out of the
+#      global semantic builtin table on purpose).
 #
 # Usage: powershell -File scripts\check_vba_lib.ps1   (PASS = exit 0)
 
@@ -55,9 +56,9 @@ $param = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_paramarray.c'
 $assignSp = Read-Text 'src\backend\detail\stmt\cgen_assign_stmt_special.inc'
 $identSym = Read-Text 'src\backend\detail\expr\cgen_expr_ident_symbol.inc'
 $guardInc = Read-Text 'src\backend\detail\expr\cgen_expr_ident_builtin.inc'
-$semExpr = Read-Text 'src\semantics\semantic_analyzer_expr.cpp'
 $rtlArrH = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_array.h'
 $rtlFile = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_file.c'
+$cgenType = Read-Text 'src\backend\cgen_util_type.cpp'
 $rt = Read-Text 'tests\run_tests.ps1'
 
 # ---- R1: table shape ----
@@ -212,11 +213,11 @@ if (-not $rt.Contains('b988_vba_lib\VbaLib.bas')) { $bad += 'R9 fixture not regi
 if (-not $rt.Contains('check_vba_lib.ps1')) { $bad += 'R9 sentinel not referenced in tests/run_tests.ps1' }
 
 # ---- R10: b989 Call Width(1, 80) (VBA _HiddenModule Width statement) ----
-if (-not [regex]::IsMatch($fnInc, 'addBuiltinFuncWithParams\(\s*"Width"\s*,\s*Vb6Type::Void')) { $bad += 'R10 semantic builtin Width missing' }
+if ([regex]::IsMatch($fnInc, 'addBuiltinFunc\w*\(\s*"Width"\s*')) { $bad += 'R10 Width must not be registered in the semantic builtin table' }
 if (-not $tbl.Contains('{"width",     "vb6_Width"}')) { $bad += 'R10 backend ident table width row missing' }
 if (-not [regex]::IsMatch($guardInc, 'b988TableAdds[\s\S]{0,400}"width"')) { $bad += 'R10 user-proc shadow guard lacks width' }
-if (-not $semExpr.Contains('sym->type == Vb6Type::Void')) { $bad += 'R10 semantic void-return value guard missing' }
-if (-not $semExpr.Contains('if (pseudoDoc) sym = nullptr;')) { $bad += 'R10 semantic pseudo-property guard missing' }
+if (-not $cgenType.Contains('{"vb6_Width", {"int32_t", "int32_t"}}')) { $bad += 'R10 formal kinds row missing' }
+if (-not $identSym.Contains('(builtinFuncs.count(lower) != 0)')) { $bad += 'R10 Form call-context builtin rule missing' }
 if (-not $rtlArrH.Contains('void vb6_Width(int32_t filenumber, int32_t width);')) { $bad += 'R10 RTL declaration missing' }
 if (-not $rtlFile.Contains('void vb6_Width(int32_t filenumber, int32_t width)')) { $bad += 'R10 RTL definition missing' }
 if (-not (Test-Path -LiteralPath (Join-Path $root 'tests\b989_width_call\WidthCall.bas'))) { $bad += 'R10 fixture tests\b989_width_call\WidthCall.bas missing' }

@@ -26,6 +26,7 @@ End Function
 Public Sub Main()
     Dim d As String, p1 As String, p2 As String, p3 As String
     Dim fn As Integer, wn As Integer
+    Dim v As Variant
 
     d = App.Path & "\b989_probe_" & CStr(GetCurrentProcessId())
     Call MkDir(d)
@@ -46,6 +47,7 @@ Public Sub Main()
     Debug.Print "B989-STMT=" & ReadWrapped(p2)
 
     fn = 3
+    v = 4
     wn = 10
     Open p3 For Output As #fn
     Call Width(fn, wn)
@@ -55,6 +57,12 @@ Public Sub Main()
 
     Call Kill(p1)
     Call Kill(p2)
+    Open d & "\call_vararg.txt" For Output As #4
+    Call Width(v, 5)
+    Print #4, "ABCDEFGHIJKL"
+    Close #4
+    Debug.Print "B989-VARARG=" & ReadWrapped(d & "\call_vararg.txt")
+    Call Kill(d & "\call_vararg.txt")
     Call Kill(p3)
     Call RmDir(d)
     Debug.Print "B989-DONE"

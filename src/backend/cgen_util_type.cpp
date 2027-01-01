@@ -1599,6 +1599,11 @@ std::string CCodeGen::builtinNoParamTableFormalCType(const std::string& callee, 
         {"vb6_GetAllSettings", {"BSTR", "BSTR"}},                  // (app[, section])
         {"vb6_App_StartLogging", {"BSTR", "int32_t"}},             // App 日志: 目标, 模式
         {"vb6_App_LogEvent", {"BSTR", "int32_t"}},                 // App 日志: 消息, 事件类型(缺省由 conv_output 补 4)
+        // b989: `Call Width(1, 80)` deliberately has no semantic Function symbol
+        // (registering Width in the global builtin table made symTab_.lookupModule("Width")
+        // answer Void in WithMemberExpr/comPackExpr and changed every `.Width` read).
+        // RTL prototype is `void vb6_Width(int32_t filenumber, int32_t width)`.
+        {"vb6_Width", {"int32_t", "int32_t"}},
         {"vb6_MsgBox",        {"BSTR", "int32_t", "BSTR", "BSTR", "int32_t"}},  // 账 #490 §B178:
                                                                     //   1 = buttons; 3/4 = helpfile/context
                                                                     //   (原型已收满五参, 缺位由 conv_output 补)

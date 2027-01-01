@@ -8813,6 +8813,7 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         "B989-CALL=3:ABCDE|FGHIJ|KL",
         "B989-STMT=3:ABCDE|FGHIJ|KL",
         "B989-VAR=2:ABCDEFGHIJ|KL",
+        "B989-VARARG=3:ABCDE|FGHIJ|KL",
         "B989-DONE"
     )
     Add-BasTest "b989_width_call" "$Tests\b989_width_call\WidthCall.bas" $b989Expected

@@ -55,7 +55,10 @@
             Symbol* bs68 = symTab_.lookup(node.name);
             if (!bs68) bs68 = symTab_.lookupModule(node.name);
             builtinCallWins68 = (bs68 && bs68->isBuiltin
-                                 && bs68->kind == SymbolKind::Function);
+                                 && bs68->kind == SymbolKind::Function)
+                                 // b989: statement builtins without a semantic Function symbol
+                                 // (Width: `Call Width(1, 80)` in a Form) win here too.
+                              || (builtinFuncs.count(lower) != 0);
         }
         if (!readFn.empty() && !builtinCallWins68) {
             lastExpr_ = readFn + "(" + formHwnd + ")";
