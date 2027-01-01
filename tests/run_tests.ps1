@@ -8870,6 +8870,26 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         '(int32_t)(intptr_t)vb6_Screen_ActiveForm()',
         '(int32_t)(intptr_t)vb6_Screen_ActiveControl()'
     )
+    # b991: b989 regression - bare Width/Height inside UserControl/Form is the host
+    # size property (vb6_UserControl_Width / vb6_SetControlWidth); only the callee
+    # form Call Width(1, 80) goes to the VBA _HiddenModule vb6_Width. Without the
+    # callee-only gate UserControl_Resize emitted `vb6_Width = 510;` (C2106) and
+    # broke the APIBible example build.
+    $b991Expected = @(
+        "B991-FL",
+        "B991-LOADED",
+        "B991-DONE"
+    )
+    Test-Vbp 'b991_width_uc' "$Tests\b991_width_uc\uc991.vbp" $b991Expected
+    Test-Vbp 'b991_width_uc_x86' "$Tests\b991_width_uc\uc991.vbp" $b991Expected -Arch "x86"
+    Test-CodegenNote "b991_width_uc_shape" @("$Tests\b991_width_uc\uc991.vbp") @(
+        'vb6_UserControl_Width = 510;',
+        'vb6_Width(1, 80);',
+        'vb6_SetControlWidth(vb6_hwnd_Form991, 5000)'
+    ) @(
+        'vb6_Width = 510',
+        'vb6_Width = 5000'
+    )
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204

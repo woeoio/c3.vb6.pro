@@ -25,6 +25,8 @@
 #   R10 b989 Call Width(1, 80) wiring (backend ident table, shadow guard, formal
 #      kinds table, RTL declaration/definition, fixture; Width stays out of the
 #      global semantic builtin table on purpose).
+#   R11 b991 callee-only gate for the width builtin (UserControl/Form bare Width/Height
+#      stay host size properties; APIBible MySysTray regression).
 #
 # Usage: powershell -File scripts\check_vba_lib.ps1   (PASS = exit 0)
 
@@ -220,6 +222,8 @@ if (-not $cgenType.Contains('{"vb6_Width", {"int32_t", "int32_t"}}')) { $bad += 
 if (-not $identSym.Contains('(builtinFuncs.count(lower) != 0)')) { $bad += 'R10 Form call-context builtin rule missing' }
 if (-not $rtlArrH.Contains('void vb6_Width(int32_t filenumber, int32_t width);')) { $bad += 'R10 RTL declaration missing' }
 if (-not $rtlFile.Contains('void vb6_Width(int32_t filenumber, int32_t width)')) { $bad += 'R10 RTL definition missing' }
+# ---- R11: b991 width builtin is callee-only (UserControl/Form bare Width = property) ----
+if (-not $guardInc.Contains('lookupName == "width" && !asCallCallee_')) { $bad += 'R11 width builtin must be gated to callee context' }
 if (-not (Test-Path -LiteralPath (Join-Path $root 'tests\b989_width_call\WidthCall.bas'))) { $bad += 'R10 fixture tests\b989_width_call\WidthCall.bas missing' }
 if (-not $rt.Contains('b989_width_call\WidthCall.bas')) { $bad += 'R10 fixture not registered in tests/run_tests.ps1' }
 if (-not $rt.Contains('b989_width_call_x86')) { $bad += 'R10 x86 fixture not registered in tests/run_tests.ps1' }

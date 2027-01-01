@@ -1,0 +1,6 @@
+Type=Exe
+Form=Form991.frm
+UserControl=UC991.ctl
+Module=Mod991; Mod991.bas
+Startup="Sub Main"
+Name="b991"

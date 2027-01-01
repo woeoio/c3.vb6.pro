@@ -25,6 +25,14 @@
     // 登记在 declareAliasMap_ (别名路) / 裸名宏 (非别名路)。
     // 闸只在 (1)+(2): 没有 Declare 的同名站点照旧走内置 (真内置 GetObject 不受影响)。
     auto it = builtinFuncs.find(lookupName);
+    // b990-fix: `Width` 在内置表里只是 VBA 文件语句函数 (Call Width(1, 80) → vb6_Width)。
+    // Form / UserControl / PropertyPage 里的裸 `Width` 是宿主尺寸属性 (`Width = 510`
+    // → vb6_UserControl_Width, 读 → Form 属性通道)。只有 callee 上下文 (Call Width(...))
+    // 才让内置赢; 值/赋值位置让回宿主伪成员路径, 否则发出 `vb6_Width = 510;`
+    // (函数名当左值 → C2106, APIBible MySysTray 回归)。
+    if (it != builtinFuncs.end() && lookupName == "width" && !asCallCallee_) {
+        it = builtinFuncs.end();
+    }
     bool explicitDeclareWins = false;
     if (it != builtinFuncs.end()) {
         Symbol* dsym = symTab_.lookupModule(node.name);
