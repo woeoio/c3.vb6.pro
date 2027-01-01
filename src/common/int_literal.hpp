@@ -24,4 +24,13 @@ inline std::string intLiteralText(int64_t value, bool wantLong) {
          + ((value < INT32_MIN || value > INT32_MAX) ? "LL" : "L");
 }
 
+// 账 #b987: 符号表里的整常量值 → C 字面量。普通值就是十进制; 只对 INT32_MIN 特判:
+// MSVC 的 C 前端 (实测 19.29 /std:c11) 把 `-2147483648` 与 `-2147483648L` 都定成
+// unsigned long 2147483648 —— `< 0` 为假、VariantFromValue 走 VT_UI4、CStr 打正的
+// 2147483648。写成 `(-2147483647 - 1)` 才是 int 型的 -2147483648 (VT_I4)。
+inline std::string intConstLiteral(int64_t value) {
+    if (value == INT32_MIN) return "(-2147483647 - 1)";
+    return std::to_string(value);
+}
+
 } // namespace vb6c3

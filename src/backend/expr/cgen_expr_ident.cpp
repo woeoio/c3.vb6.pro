@@ -1,5 +1,6 @@
 #include "backend/cgen.hpp"
 #include "common/host_pseudo.hpp"
+#include "common/int_literal.hpp"   // b987: intConstLiteral (INT32_MIN 安全字面量)
 #include <algorithm>
 #include <cctype>
 #include <iostream>

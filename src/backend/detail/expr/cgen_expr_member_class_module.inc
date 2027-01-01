@@ -264,7 +264,7 @@
                             if (qsym->constType == Vb6Type::Long || qsym->constType == Vb6Type::Integer
                                 || qsym->constType == Vb6Type::Boolean || qsym->constType == Vb6Type::Byte
                                 || qsym->constType == Vb6Type::Error) {
-                                lastExpr_ = std::to_string(qsym->constIntValue);
+                                lastExpr_ = intConstLiteral(qsym->constIntValue);
                                 return;
                             }
                             if (qsym->constType == Vb6Type::Single || qsym->constType == Vb6Type::Double) {
@@ -280,7 +280,7 @@
                         if (itMod != modulePublicConsts_->end()) {
                             auto itVal = itMod->second.find(want86);
                             if (itVal != itMod->second.end()) {
-                                lastExpr_ = std::to_string(itVal->second);
+                                lastExpr_ = intConstLiteral(itVal->second);
                                 return;
                             }
                         }

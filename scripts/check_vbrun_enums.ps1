@@ -9,11 +9,15 @@
 # Rules (each is a real regression guard, not decoration):
 #   R1 table shape: 62 enum rows, 593 member rows in src/common/vbrun_enums.hpp.
 #   R2 pinned typelib values (per-enum, including the members whose bare-name
-#      values in the legacy table differ: DrawStyleConstants.vbDot=2,
+#      values in the legacy table used to differ: DrawStyleConstants.vbDot=2,
 #      DragConstants.vbCancel=0, FormBorderStyleConstants.vbFixedToolWindow=4 /
 #      vbSizableToolWindow=5, ParentControlsType.vbNoExtender=0,
 #      SystemColorConstants.vbWindowText=-2147483640, HitResultConstants.vbHitResultHit=3).
 #   R3 every VBRUN member has a bare constant definition in builtin_consts{,_ext}.inc.
+#   R9 (b987) every bare constant carries the VBRUN typelib value of its member. One
+#      documented exception: bare vbCancel stays 2, because VB6 resolves the bare name
+#      to VBA.VbMsgBoxResult.vbCancel=2 (the VBRUN DragConstants value 0 is reachable
+#      only as DragConstants.vbCancel / VBRUN.DragConstants.vbCancel).
 #   R4 semantic layer registers the EnumType symbols from the table and fills
 #      enumMemberValues (so qualified Enum.Member is known and folds per enum).
 #   R5 codegen has the VBRUN.<Enum>.<Member> fold calling vbrunEnumMemberValue, and
@@ -94,6 +98,44 @@ if ($miss.Count -gt 0) {
 if (-not $ext.Contains('VBRUN type library enum constants')) { $bad += "R3 builtin_consts_ext.inc lost the VBRUN block" }
 foreach ($s in @('vbPaletteModeCustom', 'vbAsyncReadGetFromCacheIfNetFail', 'vbSrcCopy', 'vbMenuAccelCtrlA')) {
     if (-not [regex]::IsMatch(($base + "`n" + $ext), '(?i)add\w*Const\w*\(\s*"' + [regex]::Escape($s) + '"')) { $bad += ("R3 sample bare constant absent: " + $s) }
+}
+
+# ---- R9: bare constants carry the VBRUN typelib values ----
+$bareVals = @{}
+foreach ($m in [regex]::Matches(($base + "`n" + $ext), '(?i)add\w*Const\w*\(\s*"([^"]+)"\s*,\s*Vb6Type::\w+\s*,\s*([^)]+)\)')) {
+    $k = $m.Groups[1].Value.ToLower()
+    $raw = $m.Groups[2].Value.Trim()
+    $raw = [regex]::Replace($raw, '(?i)\s*(LL|ull|UI)\s*$', '')
+    $raw = $raw.Trim()
+    $v = $null
+    if ($raw -match '^-?0x[0-9A-Fa-f]+$') {
+        $neg = $raw.StartsWith('-')
+        $hex = $raw.TrimStart('-').Substring(2)
+        $v = [Convert]::ToInt64($hex, 16)
+        if ($neg) { $v = -$v }
+    } elseif ($raw -match '^-?\d+$') {
+        $v = [int64]$raw
+    } else { continue }
+    $bareVals[$k] = $v
+}
+$hdrVals = @{}
+foreach ($m in [regex]::Matches($hdr, '\{"(vb[A-Za-z0-9]+)",\s*(-?\d+)\}')) {
+    $k = $m.Groups[1].Value.ToLower()
+    $v = [int64]$m.Groups[2].Value
+    if ($hdrVals.ContainsKey($k) -and $hdrVals[$k] -ne $v) {
+        $bad += ("R9 vbrun_enums.hpp has two values for " + $k)
+    }
+    $hdrVals[$k] = $v
+}
+foreach ($k in ($hdrVals.Keys | Sort-Object)) {
+    if ($k -eq 'vbcancel') { continue }
+    if (-not $bareVals.ContainsKey($k)) { $bad += ("R9 bare constant has no numeric value: " + $k); continue }
+    if ($bareVals[$k] -ne $hdrVals[$k]) {
+        $bad += ("R9 bare " + $k + " = " + $bareVals[$k] + " != VBRUN typelib " + $hdrVals[$k])
+    }
+}
+if ((-not $bareVals.ContainsKey('vbcancel')) -or ($bareVals['vbcancel'] -ne 2)) {
+    $bad += "R9 bare vbCancel must stay 2 (VBA.VbMsgBoxResult.vbCancel=2 in VB6; VBRUN.DragConstants.vbCancel=0 is qualified-only)"
 }
 
 # ---- R4: semantic registration from the table ----

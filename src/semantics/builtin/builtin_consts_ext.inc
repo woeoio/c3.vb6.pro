@@ -27,9 +27,10 @@
     addConst("vbWindowFrame", Vb6Type::Long, -2147483642LL);
     addConst("vbMenuText", Vb6Type::Long, -2147483641LL);
     addConst("vbTitleBarText", Vb6Type::Long, -2147483639LL);
-    // Fix 131: vbWindowTitle (0x80000008) 缺失, vbWindowText 原误为 ...640
+    // Fix 131: vbWindowTitle (0x80000008) 缺失; b987: vbWindowText 按 VBRUN.SystemColorConstants
+    // 回归 -2147483640 (0x80000008)，此前误记成 vbTitleBarText 的 -2147483639。
     addConst("vbWindowTitle", Vb6Type::Long, -2147483640LL);
-    addConst("vbWindowText", Vb6Type::Long, -2147483639LL);
+    addConst("vbWindowText", Vb6Type::Long, -2147483640LL);
     addConst("vbActiveBorder", Vb6Type::Long, -2147483638LL);
     addConst("vbInactiveBorder", Vb6Type::Long, -2147483637LL);
     addConst("vbApplicationWorkspace", Vb6Type::Long, -2147483636LL);
@@ -171,7 +172,7 @@
     addConst("vbUseCompareOption", Vb6Type::Long, -1);   // Use Option Compare setting
     addConst("Win16", Vb6Type::Long, 0);                  // Obsolete: always False
     addConst("Win32", Vb6Type::Long, -1);                 // True on 32-bit Windows
-    addConst("vbDot", Vb6Type::Long, 46);                 // "." character code
+    addConst("vbDot", Vb6Type::Long, 2);                  // VBRUN.DrawStyleConstants.vbDot (b987; 旧 46 是 '.' 的码位)
 
 
     // P22-09: MsgBox additional constants

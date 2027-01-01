@@ -72,13 +72,13 @@
             const std::string memLower22 = Symbol::toLower(node.memberName);
             auto itEm22 = objSym2->enumMemberValues.find(memLower22);
             if (itEm22 != objSym2->enumMemberValues.end()) {
-                lastExpr_ = std::to_string(itEm22->second);
+                lastExpr_ = intConstLiteral(itEm22->second);
                 return;
             }
             Symbol* enumMemSym = symTab_.lookup(node.memberName);
             if (enumMemSym && enumMemSym->kind == SymbolKind::EnumMember
                 && enumMemSym->hasConstValue) {
-                lastExpr_ = std::to_string(enumMemSym->constIntValue);
+                lastExpr_ = intConstLiteral(enumMemSym->constIntValue);
                 return;
             }
             lastExpr_ = "vb6_enum_" + cIdent(objIdent2.name) + "_" + cIdent(node.memberName);
@@ -161,7 +161,7 @@
                 }
                 if (bs848 && bs848->hasConstValue
                     && (bs848->kind == SymbolKind::EnumMember || bs848->kind == SymbolKind::Constant)) {
-                    lastExpr_ = std::to_string(bs848->constIntValue);
+                    lastExpr_ = intConstLiteral(bs848->constIntValue);
                     return;
                 }
                 // 账 #b851 (KafraDesk 簇 D/A3): 库限定的 typelib [dllimport] 函数
@@ -183,7 +183,7 @@
                 if (qSym->constType == Vb6Type::Long || qSym->constType == Vb6Type::Integer
                     || qSym->constType == Vb6Type::Boolean || qSym->constType == Vb6Type::Byte
                     || qSym->constType == Vb6Type::Error) {
-                    lastExpr_ = std::to_string(qSym->constIntValue);
+                    lastExpr_ = intConstLiteral(qSym->constIntValue);
                     return;
                 }
                 if (qSym->constType == Vb6Type::Single || qSym->constType == Vb6Type::Double) {
@@ -199,7 +199,7 @@
                 if (itMod != modulePublicConsts_->end()) {
                     auto itVal = itMod->second.find(Symbol::toLower(node.memberName));
                     if (itVal != itMod->second.end()) {
-                        lastExpr_ = std::to_string(itVal->second);
+                        lastExpr_ = intConstLiteral(itVal->second);
                         return;
                     }
                 }

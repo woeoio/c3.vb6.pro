@@ -38,7 +38,7 @@ Public Sub Main()
     Debug.Print "IC-RTL-AR=" & vbAsyncReadSynchronous & "," & vbAsyncReadAsynchronous & "," & vbAsyncReadForceUpdate
     Debug.Print "IC-RTL-CONST=" & C_PIC
 
-    ' --- the 26 names the codegen folds used to own (these were already right) ---
+    ' --- the 26 names the codegen folds used to own (b987: values now aligned to the VBRUN typelib) ---
     Debug.Print "IC-FOLD-CALL=" & vbCallObject & "," & vbCallGetNext & "," & vbCallLet & "," & vbCallMethod & "," & vbCallSet
     Debug.Print "IC-FOLD-ROP=" & vbSrcCopy & "," & vbSrcAnd & "," & vbSrcPaint & "," & vbSrcInvert & "," & vbBlackness & "," & vbWhiteness
     Debug.Print "IC-FOLD-LOG=" & vbLogEventTypeConstant & "," & vbLogEventTypeInformation & "," & vbLogEventTypeWarning & "," & vbLogEventTypeError

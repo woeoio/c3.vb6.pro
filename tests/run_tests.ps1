@@ -8765,7 +8765,7 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     Add-BasTest "jsonfast_created_typename" "$Tests\jsonfast_611\CreatedObjectTypeName.bas" @("tn=Dictionary", "item=v")
     # 账 #b986: VBRUN type library enums (msvbvm60.dll TYPELIB resource #3): 236 missing bare
     # constants + qualified Enum.Member / VBRUN.Enum.Member folding (per-enum values).
-    Add-BasTest "b986_vbrun_enums" "$Tests\b986_vbrun_enum\VbrunEnum.bas" @("V986-bare=2,524288,13369376,1,32", "V986-q=255,65,2,0,4,5,0,-2147483640", "V986-vbrun=16711680,112,16,13369376", "V986-ty=65280,116")
+    Add-BasTest "b986_vbrun_enums" "$Tests\b986_vbrun_enum\VbrunEnum.bas" @("V986-bare=2,524288,13369376,1,32", "V986-bare2=16,-2147483640,4,5,1,16,2,6684742,0,3,-2147483648,2", "V986-q=255,65,2,0,4,5,0,-2147483640", "V986-vbrun=16711680,112,16,13369376", "V986-ty=65280,116")
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204
@@ -8822,16 +8822,16 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     # 一枚名字两个答案。NEW 上 40 枚全按表里的值交出，并且原先只在折叠里那 26 枚的读数一字
     # 未动（IC-FOLD-* 两台相同），那是「只改数从哪来、不改数」的半边证据。
     Add-BasTest "test_intrinsic_consts" "$Tests\test_intrinsic_consts.bas" @(
-        "IC-ASSIGN=1,2,2", "IC-RTL-PT=0,1,2,3,4", "IC-RTL-HR=0,1,2", "IC-RTL-AT=0,1,2",
-        "IC-RTL-AR=0,2,4", "IC-RTL-CONST=1", "IC-FOLD-CALL=1,2,3,13,14",
-        "IC-FOLD-ROP=13369376,8913094,15597702,5588696,66,16711782",
+        "IC-ASSIGN=1,3,2", "IC-RTL-PT=0,1,2,3,4", "IC-RTL-HR=0,1,3", "IC-RTL-AT=0,1,2",
+        "IC-RTL-AR=0,2,16", "IC-RTL-CONST=1", "IC-FOLD-CALL=1,2,3,13,14",
+        "IC-FOLD-ROP=13369376,8913094,15597702,6684742,1,16",
         "IC-FOLD-LOG=1,4,2,1", "IC-FOLD-DFM=0,1,2,3,4", "IC-FOLD-WK=1,1,0",
         "IC-FOLD-MISC=256,-1,-2", "IC-VS-CONST=0", "IC-VS-VAR=0", "IC-VS-DIRECT=0",
         "IC-CF-FILES=15", "IC-ASYNC-END=6",
         "IC PASS")
     # 发码那一面：名字必须落成字面量（值来自表），隐式变量那一套自救行一条都不许在场。
     Test-EmitcShape "ic_emitc_reads_are_literals" @("$Tests\test_intrinsic_consts.bas") @(
-        "p1 = 1;", "p2 = 2;", "p3 = 2;", "#define C_VS (0)", "#define C_PIC (1)")
+        "p1 = 1;", "p2 = 3;", "p3 = 2;", "#define C_VS (0)", "#define C_PIC (1)")
     Test-EmitcAbsent "ic_emitc_no_implicit_var" @("$Tests\test_intrinsic_consts.bas") @(
         "#pragma push_macro(""vbPicTypeBitmap"")",
         "#undef vbPicTypeBitmap",

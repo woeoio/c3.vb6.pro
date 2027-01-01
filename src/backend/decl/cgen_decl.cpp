@@ -1,4 +1,5 @@
 #include "backend/cgen.hpp"
+#include "common/int_literal.hpp"   // b987: intConstLiteral (INT32_MIN 安全字面量)
 #include <algorithm>
 #include <cctype>
 #include <iostream>
@@ -414,7 +415,7 @@ void CCodeGen::visit(EnumDecl& node) {
             // C语言enum值必须是编译期常量, 不能用vb6_Pow()等函数调用
             int64_t constVal;
             if (tryEvalConstInt(member->value.get(), constVal)) {
-                h_.emitLine("vb6_enum_" + memName + " = " + std::to_string(constVal) + ",");
+                h_.emitLine("vb6_enum_" + memName + " = " + intConstLiteral(constVal) + ",");
                 nextVal = constVal;
                 settled = constVal;
                 haveSettled = true;

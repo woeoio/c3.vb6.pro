@@ -116,7 +116,7 @@
     // 枚举成员引用
     if (foundSym && foundSym->kind == SymbolKind::EnumMember) {
         if (foundSym->hasConstValue) {
-            lastExpr_ = std::to_string(foundSym->constIntValue);
+            lastExpr_ = intConstLiteral(foundSym->constIntValue);
         } else {
             lastExpr_ = cName;
         }
@@ -171,7 +171,7 @@
         {
             auto itCV161f = moduleIntConstValues_.find(lower);
             if (itCV161f != moduleIntConstValues_.end()) {
-                lastExpr_ = std::to_string(itCV161f->second);
+                lastExpr_ = intConstLiteral(itCV161f->second);
                 return;
             }
         }
@@ -179,7 +179,7 @@
             if (foundSym->constType == Vb6Type::Long || foundSym->constType == Vb6Type::Integer
                 || foundSym->constType == Vb6Type::Boolean || foundSym->constType == Vb6Type::Byte
                 || foundSym->constType == Vb6Type::Error) {
-                lastExpr_ = std::to_string(foundSym->constIntValue);
+                lastExpr_ = intConstLiteral(foundSym->constIntValue);
                 return;
             } else if (foundSym->constType == Vb6Type::Single || foundSym->constType == Vb6Type::Double) {
                 lastExpr_ = std::to_string(foundSym->constFloatValue);

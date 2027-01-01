@@ -17,7 +17,8 @@
 #   C3  棘轮: 数值折叠的**出现次数**钉死 = 56（= 54 枚不同名字，其中 vbObject 与 vbUseSystemDayOfWeek
 #       各被折了两次，是历史遗留的重复行）。要减是改进 (回这里把数改小)，要加是长回第二答案源 (必须先补表)。
 #   C4  两份表片段之间不许有重名 —— 本刀第一轮就是插重了 6 枚，每份工程编译都响 VB3002。
-#   C5  三枚有实测读数钉在这里: vbPicTypeBitmap=1 / vbHitResultHit=2 / vbUseSystem=0 (手册值)。
+#   C5  三枚有实测读数钉在这里: vbPicTypeBitmap=1 / vbHitResultHit=3 / vbUseSystem=0 (手册值;
+#       HitResultConstants 的 vbHitResultHit=3 自 b987 起对齐 VBRUN typelib, 旧值 2 是错的)。
 #       值被人改了必须同时改这条，不许静默漂。
 #   C6  非数值折叠 (交出 BSTR/NULL 表达式那一类) 数目钉死 = 11，口径同上: 加名字必须先让它进表。
 #
@@ -127,7 +128,7 @@ if ($cntStr -ne $PIN_STR_FOLDS) {
 }
 
 # ---- C5: 三枚有手册/实测读数的值 ----
-$must = @{ 'vbpictypebitmap' = 1; 'vbhitresulthit' = 2; 'vbusesystem' = 0 }
+$must = @{ 'vbpictypebitmap' = 1; 'vbhitresulthit' = 3; 'vbusesystem' = 0 }
 foreach ($k in ($must.Keys | Sort-Object)) {
     if (-not $tableAll.ContainsKey($k)) { $fails += ('C5 ' + $k + ' is not in the constant table at all'); continue }
     if ($tableAll[$k] -ne $must[$k]) {

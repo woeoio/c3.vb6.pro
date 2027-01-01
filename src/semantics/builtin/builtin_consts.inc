@@ -30,8 +30,10 @@
 
     // Fix <vbeclipse>: vbActiveTitleBarText — 真实工程在用 (VB6 对象浏览器无此名,
     // 按 CAPTIONTEXT 语义取 0x80000009)。系统色其余常量 builtin_consts_ext.inc 已有。
-    addConst("vbInactiveTitleBarText", Vb6Type::Long, (long long)0x80000013);
-addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
+    // b987: 按 VBRUN.SystemColorConstants 的符号值 (0x80000013=-2147483629 /
+    // 0x80000009=-2147483639) 存成负数，别留 (long long)0x8xxxxxxx 的正数。
+    addConst("vbInactiveTitleBarText", Vb6Type::Long, -2147483629LL);
+    addConst("vbActiveTitleBarText", Vb6Type::Long, -2147483639LL);
 
     // MsgBox 按钮参数常量
     addConst("vbOKOnly", Vb6Type::Long, 0);
@@ -209,12 +211,12 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
     addConst("vbAlignLeft", Vb6Type::Long, 3);
     addConst("vbAlignRight", Vb6Type::Long, 4);
 
-    // BorderStyleConstants (窗体/控件 BorderStyle)
+    // BorderStyleConstants (窗体/控件 BorderStyle) — 值按 VBRUN.FormBorderStyleConstants（b987）
     addConst("vbFixedSingle", Vb6Type::Long, 1);
     addConst("vbSizable", Vb6Type::Long, 2);
     addConst("vbFixedDialog", Vb6Type::Long, 3);
-    addConst("vbSizableToolWindow", Vb6Type::Long, 4);
-    addConst("vbFixedToolWindow", Vb6Type::Long, 5);
+    addConst("vbFixedToolWindow", Vb6Type::Long, 4);
+    addConst("vbSizableToolWindow", Vb6Type::Long, 5);
 
     // ScrollBarConstants (VB6 实测: vbSBNone=0, vbHorizontal=1, vbVertical=2, vbBoth=3)
     // 此前 vbHorizontal/vbVertical 误填成 0/1，导致 .ctl 里 `tScrollBars = vbVertical`
@@ -232,7 +234,7 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
     addConst("vbDropEffectNone", Vb6Type::Long, 0);
     addConst("vbDropEffectCopy", Vb6Type::Long, 1);
     addConst("vbDropEffectMove", Vb6Type::Long, 2);
-    addConst("vbDropEffectScroll", Vb6Type::Long, 0x80000000);
+    addConst("vbDropEffectScroll", Vb6Type::Long, -2147483648LL);   // b987: &H80000000 须为负 Long
 
     // ZOrder position constants
     addConst("vbBringToFront", Vb6Type::Long, 0);
@@ -247,10 +249,10 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
     addConst("vbPatCopy", Vb6Type::Long, 0xF00021);
     addConst("vbPatInvert", Vb6Type::Long, 0x5A0049);
 
-    // ParentControlsTypeConstants (Extender.ParentControls.ParentControlsType)
+    // ParentControlsTypeConstants (Extender.ParentControls.ParentControlsType) — 按 VBRUN.ParentControlsType（b987）
     addConst("vbNoParentControls", Vb6Type::Long, 0);
     addConst("vbExtender", Vb6Type::Long, 1);
-    addConst("vbNoExtender", Vb6Type::Long, 2);
+    addConst("vbNoExtender", Vb6Type::Long, 0);
 
     // ButtonAppearanceConstants (CommandButton.Style)
     addConst("vbButtonStandard", Vb6Type::Long, 0);
@@ -476,7 +478,7 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
     // ⚠ 这张表其实有两份片段：builtin_consts.inc + builtin_consts_ext.inc（后者在
     // registerBuiltins 里排在后面，两段共用同一个 SymbolTable）。所以往里加名字之前
     // 必须两份都查过 —— 只查一份会插出重复声明，每份工程编译都响 VB3002（本刀第一轮就这么红过）。
-    addConstIfAbsent44("vbblackness", Vb6Type::Long, 66);
+    addConstIfAbsent44("vbblackness", Vb6Type::Long, 1);      // b987: VBRUN.DrawModeConstants.vbBlackness
     addConstIfAbsent44("vbcallgetnext", Vb6Type::Long, 2);
     addConstIfAbsent44("vbcalllet", Vb6Type::Long, 3);
     addConstIfAbsent44("vbcallmethod", Vb6Type::Long, 13);
@@ -491,13 +493,13 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
     addConstIfAbsent44("vbsimple", Vb6Type::Long, 256);
     addConstIfAbsent44("vbsrcand", Vb6Type::Long, 8913094);
     addConstIfAbsent44("vbsrccopy", Vb6Type::Long, 13369376);
-    addConstIfAbsent44("vbsrcinvert", Vb6Type::Long, 5588696);
+    addConstIfAbsent44("vbsrcinvert", Vb6Type::Long, 6684742);   // b987: VBRUN.RasterOpConstants.vbSrcInvert
     addConstIfAbsent44("vbsrcpaint", Vb6Type::Long, 15597702);
     addConstIfAbsent44("vbusecompare", Vb6Type::Long, -1);
     addConstIfAbsent44("vbusedefault", Vb6Type::Long, -2);
-    addConstIfAbsent44("vbwhiteness", Vb6Type::Long, 16711782);
+    addConstIfAbsent44("vbwhiteness", Vb6Type::Long, 16);        // b987: VBRUN.DrawModeConstants.vbWhiteness
     addConstIfAbsent44("vbAsyncReadAsynchronous", Vb6Type::Long, 2);
-    addConstIfAbsent44("vbAsyncReadForceUpdate", Vb6Type::Long, 4);
+    addConstIfAbsent44("vbAsyncReadForceUpdate", Vb6Type::Long, 16); // b987: VBRUN.AsyncReadConstants.vbAsyncReadForceUpdate
     addConstIfAbsent44("vbAsyncReadSynchronous", Vb6Type::Long, 0);
     // aiGIFuc ucAniGIF.ctl: UserControl.AsyncRead RemotePath, vbAsyncTypeByteArray, "remoteGIF", vbAsyncReadGetFromCacheIfNetFail
     // 其余 AsyncReadConstants 一并补齐（VB6 AsyncReadOptions）
@@ -508,7 +510,7 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
     addConstIfAbsent44("vbAsyncTypeByteArray", Vb6Type::Long, 2);
     addConstIfAbsent44("vbAsyncTypeFile", Vb6Type::Long, 1);
     addConstIfAbsent44("vbAsyncTypePicture", Vb6Type::Long, 0);
-    addConstIfAbsent44("vbHitResultHit", Vb6Type::Long, 2);
+    addConstIfAbsent44("vbHitResultHit", Vb6Type::Long, 3);    // b987: VBRUN.HitResultConstants.vbHitResultHit
     addConstIfAbsent44("vbHitResultOutside", Vb6Type::Long, 0);
     addConstIfAbsent44("vbHitResultTransparent", Vb6Type::Long, 1);
     addConstIfAbsent44("vbPicTypeBitmap", Vb6Type::Long, 1);
