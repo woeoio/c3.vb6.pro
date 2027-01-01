@@ -46,6 +46,8 @@ struct OwnedTempException {
 //   与 scripts/owned_temp_keeps_164.txt 的 K5/K12 双向对账同源；登记为例外 = 不提名，不放宽）。
 inline const OwnedTempException* ownedTempExceptions() {
     static const OwnedTempException kRows[] = {
+        // b988: Windows stub reads up to 4 wchar from the BSTR; derived 1 / U+write (not a pointer return).
+        { "vb6_MacID", 0, '1', "U+write" },
         { "vb6_AbsV",            0, '1', "ret" },
         // §11.225 (第二百四十三刀): `&` 两侧都能是 Null 时的那一枚 —— 它把实参 0 交给
         // vb6_VariantString（那一枚已登记为 store，指针落进比调用活得久的壳）⇒
@@ -497,6 +499,9 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_VarNegV",
         "vb6_VarSubV",
         "vb6_WeekdayName",
+        // b988: VBA library additions (owned return: CVDate -> VARIANT(Date), MacScript -> BSTR)
+        "vb6_CVDate",
+        "vb6_MacScript",
         // >>> END-GENERATED-OWNED-EXITS <<<
         0,                                // 空哨兵（遍历靠它收尾；0 = 空指针常量）
     };
@@ -523,6 +528,7 @@ inline const char* const* ownedTempOwnedVariantExits() {
         "vb6_CallByName",
         "vb6_Clipboard_GetData",
         "vb6_CVErr",
+        "vb6_CVDate",   // b988: VBA.Conversion.CVDate (owned VARIANT(Date))
         "vb6_DictAccess",
         // C30-11 第六十四刀: Int/Fix 的变体位各交出一枚新造的 VARIANT（其余四枚 HexV/OctV
         // 推导为 alias/store，走 ownedTempExceptions）。

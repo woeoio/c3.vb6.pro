@@ -70,6 +70,7 @@ vb6_CULngLngBSTR|0	0	handoff-to-plain:vb6_CULngLng	0	open	BSTR
 vb6_Cur_AssignFromVariant|1	0	handoff-reads:vb6_Dbl_AssignFromBSTR	0	open	VARIANT
 vb6_CurDir|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_CurFromVariantV|0	0	handoff-reads:vb6_Dbl_AssignFromBSTR	0	open	VARIANT
+vb6_CVDate|0	0	handoff-to-plain:vb6_VariantDate	0	open	VARIANT
 vb6_DateAdd|0	0	handoff-reads:vb6_parse_interval	0	open	BSTR
 vb6_DateCanParse|0	0	handoff-reads:vb6_TryDateFromStr	0	open	BSTR
 vb6_DateDiff|0	0	handoff-reads:vb6_parse_interval	0	open	BSTR
@@ -188,6 +189,8 @@ vb6_LSetFromVariant|2	0	handoff-reads:vb6_CStr	0	open	VARIANT
 vb6_LTrim|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_LTrimV|0	1	store	0	open	VARIANT
 vb6_LTrimVar|0	0	handoff-reads:vb6_LTrim	0	open	VARIANT
+vb6_MacID|0	1	U+write	0	open	BSTR
+vb6_MacScript|0	0		0	open	BSTR
 vb6_Mid|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_MidB|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_MidSet|4	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
@@ -385,6 +388,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_CStrULongLong BSTR
 [own] vb6_CStrULongLongFromVariant BSTR
 [own] vb6_CurDir BSTR
+[own] vb6_CVDate VARIANT
 [own] vb6_CVErr VARIANT
 [own] vb6_DecimalToBSTR BSTR
 [own] vb6_DictAccess VARIANT
@@ -432,6 +436,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_LSetFree BSTR
 [own] vb6_LTrim BSTR
 [own] vb6_LTrimVar BSTR
+[own] vb6_MacScript BSTR
 [own] vb6_Mid BSTR
 [own] vb6_MidB BSTR
 [own] vb6_MonthName BSTR
