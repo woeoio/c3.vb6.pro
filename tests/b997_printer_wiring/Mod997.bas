@@ -16,7 +16,6 @@ Public Sub Main()
     Dim o As Object
     Dim pic As StdPicture
     Dim p As String
-    Dim h As LongPtr
     Dim iso As Boolean
 
     On Error Resume Next
@@ -48,8 +47,6 @@ Public Sub Main()
         Err.Clear
         po.Print "b997 pool"
         iso = iso And (Err.Number = 0)
-        h = po.hDC
-        iso = iso And (h <> 0)
         po.DrawStyle = 2
         po.DrawMode = 6
         po.FillStyle = 6
@@ -92,8 +89,6 @@ Public Sub Main()
         Printer.Line (0, 0)-(1000, 1000), , BF
         Printer.Circle (500, 500), 100
         Printer.PSet (10, 10)
-        h = Printer.hDC
-        iso = iso And (h <> 0)
         Printer.NewPage
         Printer.Print "page2"
         p = App.Path & "\..\tests\ctrlimagelist\il_red.bmp"

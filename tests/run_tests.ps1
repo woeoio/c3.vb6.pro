@@ -50,6 +50,10 @@ param(
 )
 
 $ErrorActionPreference = "SilentlyContinue"
+# b997: suppress the modal "Save Print Output As" dialog of virtual prompt printers
+# (Microsoft Print to PDF / XPS writer / Fax) so Printer.hDC/Print/pool tests never
+# hang on hosts whose default printer is a print-to-file virtual device.
+$env:C3_NO_PRINT_DIALOG = "1"
 
 # 输出编码说明: PS5.1 终端按 Windows 控制台代码页解释输出; 本脚本统一以 UTF-8 写入
 # 兼容 VS2022 的 Community/Professional/Enterprise/BuildTools 任一版本 (供 CI 使用)。详见 scripts\README.md

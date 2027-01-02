@@ -368,7 +368,10 @@ foreach ($d in @(
     'void    vb6_Printer_DrawSetFillStyle(int32_t v) {',
     'vb6_PrinterCur()->fillExplicit = 1;',
     'int32_t vb6_Printer_GetFillExplicit(void) { return vb6_PrinterCur()->fillExplicit; }',
-    'if (v && s->pinnedDevice) { SysFreeString(s->pinnedDevice); s->pinnedDevice = NULL; }')) {
+    'if (v && s->pinnedDevice) { SysFreeString(s->pinnedDevice); s->pinnedDevice = NULL; }',
+    'static int vb6_PrinterSuppressVirtual(const wchar_t* dev)',
+    'env = getenv("C3_NO_PRINT_DIALOG");',
+    'if (vb6_PrinterSuppressVirtual(dev)) { SysFreeString(dev); return 0; }')) {
     if (-not $rtlSystem.Contains($d)) { $bad += ('R12 vb6rtl_system.c missing: ' + $d) }
 }
 if ($rtlSystem.Contains('static int32_t g_prnDrawX')) { $bad += 'R12 old static Printer draw state still in vb6rtl_system.c' }
@@ -405,6 +408,7 @@ if (-not $rt.Contains('b997_printer_wiring\b997.vbp')) { $bad += 'R12 fixture vb
 if (-not $rt.Contains('b997_printer_wiring_shape')) { $bad += 'R12 Shape997 codegen-note not registered in tests/run_tests.ps1' }
 if (-not $rt.Contains('B997-FORMS=True|True|True|True')) { $bad += 'R12 B997 expected output missing in tests/run_tests.ps1' }
 if (-not $rt.Contains('B997-DONE')) { $bad += 'R12 B997-DONE expected output missing in tests/run_tests.ps1' }
+if (-not $rt.Contains('$env:C3_NO_PRINT_DIALOG = "1"')) { $bad += 'R12 run_tests.ps1 must export C3_NO_PRINT_DIALOG=1 (virtual prompt printers)' }
 
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }

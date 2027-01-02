@@ -1785,6 +1785,21 @@ static BSTR vb6_PrinterPortAt(int32_t index) {
     return SysAllocString(L"");
 }
 
+/* b997: Microsoft Print to PDF / XPS writer / Fax pop a modal "Save Print Output
+   As" dialog on StartDoc when driven from a non-interactive test host. The test
+   harness sets C3_NO_PRINT_DIALOG=1 so these virtual prompt devices resolve to
+   "no printer" (the NULL-DC no-op the pre-b997 code hit on CI); real printers are
+   unaffected and unset keeps the normal VB6 dialog behaviour. */
+static int vb6_PrinterSuppressVirtual(const wchar_t* dev) {
+    const char* env;
+    if (!dev) return 0;
+    env = getenv("C3_NO_PRINT_DIALOG");
+    if (!env || !*env) return 0;
+    return _wcsicmp(dev, L"Microsoft Print to PDF") == 0
+        || _wcsicmp(dev, L"Microsoft XPS Document Writer") == 0
+        || _wcsicmp(dev, L"Fax") == 0;
+}
+
 /* b997: device/port for the active slot. Slot 0 = default printer (TrackDefault
    False pins the first resolved device); slot i+1 = Printers(i) enumerated device. */
 static int vb6_PrinterResolveDevice(BSTR* outDev, BSTR* outPort) {
@@ -1793,6 +1808,7 @@ static int vb6_PrinterResolveDevice(BSTR* outDev, BSTR* outPort) {
     vb6_PrinterState* s = vb6_PrinterCur();
     if (g_printerActSlot < 1) {
         if (s->trackDefault == 0 && s->pinnedDevice) {
+            if (vb6_PrinterSuppressVirtual(s->pinnedDevice)) return 0;
             *outDev = SysAllocString(s->pinnedDevice);
             vb6_PrinterListEnsure();
             for (int32_t i = 0; i < g_printerListCount; i++) {
@@ -1805,6 +1821,7 @@ static int vb6_PrinterResolveDevice(BSTR* outDev, BSTR* outPort) {
         }
         BSTR dev = vb6_PrinterDefaultName();
         if (!dev) return 0;
+        if (vb6_PrinterSuppressVirtual(dev)) { SysFreeString(dev); return 0; }
         if (s->trackDefault == 0) s->pinnedDevice = SysAllocString(dev);
         *outDev = dev;
         vb6_PrinterListEnsure();
@@ -1819,6 +1836,7 @@ static int vb6_PrinterResolveDevice(BSTR* outDev, BSTR* outPort) {
     vb6_PrinterListEnsure();
     int32_t idx = g_printerActSlot - 1;
     if (idx >= g_printerListCount || !g_printerList[idx].device) return 0;
+    if (vb6_PrinterSuppressVirtual(g_printerList[idx].device)) return 0;
     *outDev = SysAllocString(g_printerList[idx].device);
     *outPort = SysAllocString(g_printerList[idx].port ? g_printerList[idx].port : L"");
     return *outDev != NULL;
