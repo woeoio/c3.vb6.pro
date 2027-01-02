@@ -818,10 +818,10 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                     // NOTE: ScaleWidth/ScaleHeight are host pseudo-member names of the form
                     // table; the dedicated Printer type inference is omitted for those two so
                     // check_host_pseudo_table stays clean (RTL getters return float anyway).
+                    // b996-new Single members only: ScaleX/Y, TextWidth/Height and
+                    // ScaleMode predate this blade and keep their legacy emitted shape.
                     if (memLower == "fontsize" || memLower == "scaleleft" || memLower == "scaletop"
-                        || memLower == "twipsperpixelx" || memLower == "twipsperpixely"
-                        || memLower == "scalex" || memLower == "scaley"
-                        || memLower == "textwidth" || memLower == "textheight") return Vb6Type::Single;
+                        || memLower == "twipsperpixelx" || memLower == "twipsperpixely") return Vb6Type::Single;
                     if (memLower == "fontbold" || memLower == "fontitalic" || memLower == "fontstrikethru"
                         || memLower == "fontunderline" || memLower == "fonttransparent"
                         || memLower == "trackdefault" || memLower == "righttoleft") return Vb6Type::Boolean;
