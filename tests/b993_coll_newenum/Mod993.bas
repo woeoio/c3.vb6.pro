@@ -29,12 +29,13 @@ Public Sub Main()
     Next
     Debug.Print "B993-FE2=" & CStr(n)
 
-    ' Printers: empty collection (Count = 0) enumerates zero times without error
+    ' Printers: enumeration yields Count items (0 without printers, N on a host with
+    ' printers; the enumerator must not fail either way).
     n = 0
     For Each p In g.Printers
         n = n + 1
     Next
-    Debug.Print "B993-PE=" & CStr(n) & "|" & CStr(g.Printers.Count)
+    Debug.Print "B993-PE=" & CStr(n = g.Printers.Count) & "|" & CStr(n >= 0)
 
     ' static Forms For Each regression guard
     n = 0

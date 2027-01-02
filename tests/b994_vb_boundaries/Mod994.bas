@@ -44,6 +44,11 @@ Public Sub Main()
 
     ' --- late-bound Printer drawing methods ---
     Set o = g.Printer
+    ' Cls first: EndDoc on a fresh process is a no-op (no DC yet); keeps a host with a
+    ' real printer from ending a job that the draw calls below only started in memory.
+    Err.Clear
+    o.Cls
+    Debug.Print "B994-CLS=" & CStr(Err.Number = 0)
     Err.Clear
     o.PSet 10, 20, vbRed
     Debug.Print "B994-PSET=" & CStr(Err.Number = 0)
@@ -59,9 +64,6 @@ Public Sub Main()
     Err.Clear
     x = o.Point(10, 20)
     Debug.Print "B994-POINT=" & CStr(Err.Number = 0)
-    Err.Clear
-    o.Cls
-    Debug.Print "B994-CLS=" & CStr(Err.Number = 0)
 
     ' --- raw Set x = Screen / Printer / Printers ---
     Err.Clear

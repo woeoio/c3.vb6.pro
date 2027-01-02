@@ -8915,7 +8915,7 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     $b993Expected = @(
         "B993-FE=1|Form993:Form993;",
         "B993-FE2=1",
-        "B993-PE=0|0",
+        "B993-PE=True|True",
         "B993-STATIC=1",
         "B993-DONE"
     )
@@ -8927,12 +8927,12 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     $b994Expected = @(
         "B994-LIC=2|Alpha.Lib=K1;Beta.Lib=K2;|True",
         "B994-GLIC=2|True",
+        "B994-CLS=True",
         "B994-PSET=True",
         "B994-LINE=True",
         "B994-LINE2=True",
         "B994-CIRCLE=True",
         "B994-POINT=True",
-        "B994-CLS=True",
         "B994-SETSCR=Screen|True|True",
         "B994-SETPRN=Printer|True|True",
         "B994-SETPRNS=Printers|True|True",
