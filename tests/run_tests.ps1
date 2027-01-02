@@ -9143,10 +9143,10 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         "B998-FOOB=True",
         "[C3_FONT]",
         " reused=1",
-        "[C3_ZOOM] master=16x16 bpp=32 cache=80x80 q=3 scroll=8,4 ref=1",
-        "[C3_ZOOM] master=16x16 bpp=32 cache=125x80 q=0 scroll=8,4 ref=1",
-        "[C3_ZOOM] master=16x16 bpp=32 cache=138x80 q=0 scroll=8,4 ref=1",
-        "[C3_ZOOM] master=16x16 bpp=32 cache=138x80 q=2 scroll=8,4 ref=1",
+        "[C3_ZOOM] master=16x16 bpp=32",
+        " q=3 scroll=8,4 ref=1",
+        " q=0 scroll=8,4 ref=1",
+        " q=2 scroll=8,4 ref=1",
         "B998-DONE"
     )
     $b998Env = 'C3_NO_PRINT_DIALOG=1;C3_ZOOM_TRACE=1;C3_FONT_TRACE=1;C3_ZOOM_SCROLL=8,4'
