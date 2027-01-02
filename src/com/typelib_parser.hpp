@@ -325,6 +325,13 @@ public:
     void registerBuiltinMscomctlTypelib();
     void dropCachedMscomctlTypelib();
 
+    // b1001: COMDLG32.OCX (MSComDlg 1.2) 内建兜底 + 自测开关用的剔除。
+    // CommonDialog 控件本体已由 RTL 原生实现 (vb6forms_ctrl.c); 但无 OCX 的机器上
+    // MSComDlg.CommonDialog 类型、ICommonDialog 签名与 7 个 cdl* 枚举仍缺符号,
+    // 这里以本机生成的签名表合成一份 TypeLibResult, 让类型库面也完全脱离 OCX。
+    void registerBuiltinMsdglTypelib();
+    void dropCachedMsdglTypelib();
+
 private:
     Diagnostics& diag_;
 

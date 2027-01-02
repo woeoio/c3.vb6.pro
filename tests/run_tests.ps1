@@ -4177,6 +4177,21 @@ function Test-MscomctlTypelib {
     }
 }
 
+function Test-MsdglTypelib {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] msdgl-typelib-b1001 ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b1001_msdgl_typelib.ps1" 2>&1
+    # fixture registration for vbp_fixture_census: tests\b1001_msdgl_typelib\B1001.vbp
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-DeclAliasGuard {
     $script:total++
     Write-Host -NoNewline "  [STATIC] decl_alias_guard ... "
@@ -22528,6 +22543,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-B983AsyncRead }
     if (Enter-StaticShard) { Test-B984HyperionCompat }
     if (Enter-StaticShard) { Test-MscomctlTypelib }
+    if (Enter-StaticShard) { Test-MsdglTypelib }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

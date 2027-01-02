@@ -500,6 +500,42 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
         }
     }
 
+    // 2.4b b1001: COMDLG32.OCX (MSComDlg 1.2) 内建兜底。
+    // 控件本体 (CommonDialog) 已走 RTL 原生实现, 不依赖 OCX 窗口; 但 VBP 的
+    // Object={F9043C85-...}#1.2#0; COMDLG32.OCX 引用的类型库若未注册/缺失,
+    // MSComDlg.CommonDialog / ICommonDialog 与 7 个 cdl* 枚举仍会缺符号。
+    // 与 MSCOMCTL 同口径: 真库载入时不注入, 只在工程有声明且缓存无 CommonDialog 时
+    // 合成内建表; C3_TEST_NO_COMDLG_TLB=1 强制剔除真库用于有库/无库发码一致性对比。
+    {
+        static const bool skipMsdglTlb = (std::getenv("C3_TEST_NO_COMDLG_TLB") != nullptr);
+        if (skipMsdglTlb) typelibParser_->dropCachedMsdglTypelib();
+        auto mentionsMsdgl = [](const std::string& s) {
+            std::string lo = s;
+            for (char& c : lo) {
+                if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+            }
+            return lo.find("comdlg32.ocx") != std::string::npos ||
+                   lo.find("mscomdlg") != std::string::npos ||
+                   lo.find("f9043c85-f6f2-101a-a3c9-08002b2f49fb") != std::string::npos;
+        };
+        bool wantMsdgl = skipMsdglTlb;
+        if (!wantMsdgl) {
+            for (const auto& ref : options.explicitTypelibRefs)
+                if (mentionsMsdgl(ref)) { wantMsdgl = true; break; }
+        }
+        if (!wantMsdgl) {
+            for (const auto& ref : options.typelibRefs)
+                if (mentionsMsdgl(ref)) { wantMsdgl = true; break; }
+        }
+        if (!wantMsdgl) {
+            for (const auto& kv : ocxCanonMap_)
+                if (mentionsMsdgl(kv.first)) { wantMsdgl = true; break; }
+        }
+        if (wantMsdgl && !typelibParser_->findCachedCoClass("CommonDialog")) {
+            typelibParser_->registerBuiltinMsdglTypelib();
+        }
+    }
+
     // 2.5 Fix 160: ComLib= 免注册表收集
     // 只有 vbp 里 ComLib= 显式声明过的 DLL 进表 — 普通 Reference= / auto-typelib 加载的
     // typelib 一律不进。这是「未声明 ProgID 运行期零变化」的编译期半边: 表为空时

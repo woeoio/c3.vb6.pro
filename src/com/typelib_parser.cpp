@@ -525,6 +525,107 @@ void TypeLibParser::registerBuiltinMscomctlTypelib() {
     cache_.push_back(std::move(tl));
 }
 
+// b1001: 自测开关 C3_TEST_NO_COMDLG_TLB=1 用 —— 把已按注册表/路径/显式引用载入的
+// COMDLG32.OCX 类型库整份从缓存剔掉。按库名/工程名/文件路径三选一命中即删;
+// 注意只认 "comdlg32.ocx", 不误删系统 comdlg32.dll 或其他带 comdlg 字样的库。
+void TypeLibParser::dropCachedMsdglTypelib() {
+    cache_.erase(std::remove_if(cache_.begin(), cache_.end(),
+        [](const std::unique_ptr<TypeLibResult>& tl) {
+            if (!tl) return false;
+            std::string nameLo = builtinLowerAscii(tl->name);
+            std::string projLo = builtinLowerAscii(tl->typeLibProjectName);
+            std::string pathLo = builtinLowerAscii(tl->tlbPath);
+            if (nameLo == "mscomdlg" || projLo == "mscomdlg") return true;
+            return pathLo.find("comdlg32.ocx") != std::string::npos;
+        }), cache_.end());
+}
+
+void TypeLibParser::registerBuiltinMsdglTypelib() {
+#include "builtin_msdgl_sigs.inc"
+
+    auto tl = std::unique_ptr<TypeLibResult>(new TypeLibResult());
+    tl->name = "MSComDlg";
+    tl->version = "1.2";
+    tl->tlbPath = "<builtin:mscomdlg>";
+    tl->canonPath = "<builtin:mscomdlg>";
+    tl->typeLibProjectName = "MSComDlg";
+
+    std::vector<const ComInterfaceInfo*> ifacePtrs;
+    const size_t ifaceCount = sizeof(kMsdglIfaces) / sizeof(kMsdglIfaces[0]);
+    ifacePtrs.reserve(ifaceCount);
+    for (size_t ii = 0; ii < ifaceCount; ++ii) {
+        const BuiltinIface& r = kMsdglIfaces[ii];
+        auto iface = std::unique_ptr<ComInterfaceInfo>(new ComInterfaceInfo());
+        iface->name = r.name;
+        iface->iidStr = r.iid;
+        iface->isDual = r.dual;
+        iface->isDispatch = r.dispatch;
+        iface->defaultMemberName = r.dfltName;
+        iface->defaultMemberRealName = r.dfltReal;
+        for (int i = 0; i < r.nmembers; i++) {
+            const BuiltinMember& bm = r.members[i];
+            ComMemberInfo m;
+            m.realName = bm.real;
+            m.name = builtinLowerAscii(bm.real);
+            m.kind = bm.kind;
+            m.returnType = bm.ret;
+            if (bm.retName && bm.retName[0]) m.returnTypeName = bm.retName;
+            m.memid = bm.memid;
+            m.vtableIndex = bm.vtbl;
+            for (int pi = 0; pi < bm.nparams; pi++) {
+                ComParamInfo pa;
+                pa.name = bm.params[pi].name;
+                pa.type = bm.params[pi].type;
+                pa.direction = bm.params[pi].dir;
+                pa.isOptional = bm.params[pi].opt;
+                if (bm.params[pi].typeName && bm.params[pi].typeName[0])
+                    pa.typeName = bm.params[pi].typeName;
+                m.params.push_back(std::move(pa));
+            }
+            iface->members.push_back(std::move(m));
+        }
+        const ComInterfaceInfo* ifacePtr = iface.get();
+        ifacePtrs.push_back(ifacePtr);
+        tl->interfaces.push_back(std::move(iface));
+    }
+
+    const size_t classCount = sizeof(kMsdglClasses) / sizeof(kMsdglClasses[0]);
+    for (size_t ci = 0; ci < classCount; ++ci) {
+        const BuiltinClass& r = kMsdglClasses[ci];
+        auto cc = std::unique_ptr<ComCoClassInfo>(new ComCoClassInfo());
+        cc->name = r.cls;
+        cc->progId = r.progId;
+        if (r.clsid && r.clsid[0]) cc->clsidStr = r.clsid;
+        cc->defaultIfaceName = r.ifaceIdx >= 0 ? ifacePtrs[r.ifaceIdx]->name : "";
+        cc->defaultIface = r.ifaceIdx >= 0 ? ifacePtrs[r.ifaceIdx] : nullptr;
+        if (r.sourceIdx >= 0 && r.sourceIdx < (int)ifacePtrs.size()) {
+            const ComInterfaceInfo* src = ifacePtrs[r.sourceIdx];
+            cc->defaultSourceIfaceName = src->name;
+            cc->defaultSourceIface = src;
+            cc->sourceIfaceNames.push_back(src->name);
+        }
+        tl->coclasses.push_back(std::move(cc));
+    }
+
+    const size_t enumCount = sizeof(kMsdglEnums) / sizeof(kMsdglEnums[0]);
+    for (size_t ei = 0; ei < enumCount; ++ei) {
+        const BuiltinEnum& r = kMsdglEnums[ei];
+        auto en = std::unique_ptr<ComEnumInfo>(new ComEnumInfo());
+        en->name = r.name;
+        en->lowerName = builtinLowerAscii(r.name);
+        for (int mi = 0; mi < r.nmembers; ++mi) {
+            ComEnumMemberInfo em;
+            em.name = r.members[mi].name;
+            em.lowerName = builtinLowerAscii(em.name);
+            em.value = r.members[mi].value;
+            en->members.push_back(std::move(em));
+        }
+        tl->enums.push_back(std::move(en));
+    }
+
+    cache_.push_back(std::move(tl));
+}
+
 
 std::string TypeLibParser::findTypeLibPathForProgId(const std::string& progId) {
     // HKCR\ProgID\CLSID → CLSID值
