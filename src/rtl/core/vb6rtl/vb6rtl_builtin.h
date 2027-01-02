@@ -711,16 +711,15 @@ int32_t vb6_Printer_CurrentY(void);
 void   vb6_Printer_SetCurrentX(int32_t x);
 void   vb6_Printer_SetCurrentY(int32_t y);
 // Task #39: Printer / Printers 内置全局对象 (cDlg.cls ShowFont / IsPrinter)
-// vb6_Printer_Object: 默认打印机 DC 指针作哨兵 (懒创建, 无打印机时 NULL →
-//   `Printer Is Nothing` 判真, 调用方自然跳过 hDC 取用);
+// b994: vb6_Printer_Object 交 Printer IDispatch 单例 (Set x = Printer; 不再交 DC 哨兵);
 // vb6_Printer_hDC: HDC 句柄 (Printer.hDC, ChooseFont.hDC 等 API 用);
-// vb6_Printers_Collection: 空 RTL Collection (vb6_ForEach_Init 原生支持,
-//   For Each 循环零次; 真实 EnumPrinters 枚举属后续增强)。
+// vb6_Printers_Collection: 交 Printers IDispatch 单例 (Count/Item/_NewEnum, EnumPrintersW).
+// vb6_Screen_Object: 交 Screen IDispatch 单例 (Set x = Screen).
 void*  vb6_Printer_Object(void);
 
-// Fix <vbeclipse>: vb6_Screen_Object — Screen 全局对象哨兵 (NULL)。
+// Fix <vbeclipse>: vb6_Screen_Object — Screen 全局对象; b994 起交 Screen IDispatch 单例.
 // .Width/.MouseX 等已登记成员在 MemberAccess 分支直接发 vb6_Screen_Xxx();
-// 未登记成员赋值落 NULL 槽语义, 无害。
+// 未登记成员赋值走对象路径; Set x = Screen 得到真对象.
 void*  vb6_Screen_Object(void);
 extern void* vb6_Screen_MouseIcon;         // Fix <vbeclipse>: Screen.MouseIcon 读写槽
 void*  vb6_Printer_hDC(void);
@@ -731,7 +730,7 @@ void*  vb6_Printers_Collection(void);
 //   `.PrintQuality` 是**数据属性**而不是方法。RTL 没有真 IDispatch 可绑, 于是:
 //   · 集合元素按**结构体值**返回 ⇒ `Printers(i).DeviceName` 就是普通成员读 (`.` 合法);
 //   · 默认打印机那四个属性走独立存取器。
-//   空集合 (尚未 EnumPrinters) ⇒ 元素字段给空串/当前全局设置, 只为形状与语义默认值正确。
+//   b994: 集合按 EnumPrintersW 枚举 (无打印机时 Count=0); 越界索引字段给空串/当前全局设置。
 typedef struct vb6_PrinterInfo {
     BSTR    DeviceName;
     BSTR    Port;

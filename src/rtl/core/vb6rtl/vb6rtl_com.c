@@ -2966,6 +2966,138 @@ static vb6_LicenseInfoObj* vb6_LicenseInfoNew(BSTR progId, BSTR key) {
     return o;
 }
 
+/* b994: Licenses._NewEnum —— IEnumVARIANT 逐项交 LicenseInfo (建枚举时深拷贝条目;
+   枚举期间的 Add/Remove/Clear 不影响本轮). For Each lic In Licenses / g.Licenses:
+   vb6_ForEach_Init 调 DISPID -4 -> VT_UNKNOWN -> QI IID_IEnumVARIANT -> Next(1). */
+typedef struct vb6_LicensesEnum {
+    const IEnumVARIANTVtbl* lpVtbl;
+    LONG refCount;
+    int32_t total;
+    int32_t pos;
+    BSTR* progIds;
+    BSTR* keys;
+} vb6_LicensesEnum;
+
+static const IEnumVARIANTVtbl g_vb6LicensesEnumVtbl;
+
+static void vb6_LicensesEnumFreeData(vb6_LicensesEnum* e) {
+    if (e->progIds) {
+        for (int32_t i = 0; i < e->total; i++)
+            if (e->progIds[i]) SysFreeString(e->progIds[i]);
+        free(e->progIds);
+        e->progIds = NULL;
+    }
+    if (e->keys) {
+        for (int32_t i = 0; i < e->total; i++)
+            if (e->keys[i]) SysFreeString(e->keys[i]);
+        free(e->keys);
+        e->keys = NULL;
+    }
+    e->total = 0;
+    e->pos = 0;
+}
+
+static vb6_LicensesEnum* vb6_LicensesEnumNew(void) {
+    vb6_LicensesEnum* e = (vb6_LicensesEnum*)calloc(1, sizeof(vb6_LicensesEnum));
+    if (!e) return NULL;
+    e->lpVtbl = &g_vb6LicensesEnumVtbl;
+    e->refCount = 1;
+    e->total = g_licenseCount;
+    e->pos = 0;
+    if (e->total > 0) {
+        e->progIds = (BSTR*)calloc((size_t)e->total, sizeof(BSTR));
+        e->keys = (BSTR*)calloc((size_t)e->total, sizeof(BSTR));
+        if (!e->progIds || !e->keys) { vb6_LicensesEnumFreeData(e); free(e); return NULL; }
+        for (int32_t i = 0; i < e->total; i++) {
+            e->progIds[i] = SysAllocString(g_licenseProgId[i] ? g_licenseProgId[i] : L"");
+            e->keys[i] = SysAllocString(g_licenseKey[i] ? g_licenseKey[i] : L"");
+        }
+    }
+    return e;
+}
+
+static HRESULT STDMETHODCALLTYPE vble_QueryInterface(IEnumVARIANT* self, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    *ppv = NULL;
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IEnumVARIANT)
+        || IsEqualIID(riid, &IID_IDispatch)) {
+        *ppv = (void*)self;
+        self->lpVtbl->AddRef(self);
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE vble_AddRef(IEnumVARIANT* self) {
+    return (ULONG)InterlockedIncrement(&((vb6_LicensesEnum*)self)->refCount);
+}
+static ULONG STDMETHODCALLTYPE vble_Release(IEnumVARIANT* self) {
+    vb6_LicensesEnum* e = (vb6_LicensesEnum*)self;
+    LONG left = InterlockedDecrement(&e->refCount);
+    if (left == 0) {
+        vb6_LicensesEnumFreeData(e);
+        free(e);
+    }
+    return (ULONG)left;
+}
+static HRESULT STDMETHODCALLTYPE vble_Next(IEnumVARIANT* self, ULONG celt,
+                                           VARIANT* rgVar, ULONG* pCeltFetched) {
+    vb6_LicensesEnum* e = (vb6_LicensesEnum*)self;
+    if (pCeltFetched) *pCeltFetched = 0;
+    if (!rgVar) return E_POINTER;
+    ULONG got = 0;
+    while (got < celt && e->pos < e->total) {
+        int32_t idx = e->pos++;
+        VariantInit(&rgVar[got]);
+        vb6_LicenseInfoObj* li = vb6_LicenseInfoNew(e->progIds[idx], e->keys[idx]);
+        if (!li) continue;
+        rgVar[got].vt = VT_DISPATCH;
+        rgVar[got].pdispVal = (IDispatch*)li;
+        got++;
+    }
+    if (pCeltFetched) *pCeltFetched = got;
+    return (got == celt) ? S_OK : S_FALSE;
+}
+static HRESULT STDMETHODCALLTYPE vble_Skip(IEnumVARIANT* self, ULONG celt) {
+    vb6_LicensesEnum* e = (vb6_LicensesEnum*)self;
+    while (celt > 0 && e->pos < e->total) { e->pos++; celt--; }
+    return (e->pos < e->total) ? S_OK : S_FALSE;
+}
+static HRESULT STDMETHODCALLTYPE vble_Reset(IEnumVARIANT* self) {
+    ((vb6_LicensesEnum*)self)->pos = 0;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE vble_Clone(IEnumVARIANT* self, IEnumVARIANT** ppEnum) {
+    vb6_LicensesEnum* e = (vb6_LicensesEnum*)self;
+    if (!ppEnum) return E_POINTER;
+    *ppEnum = NULL;
+    vb6_LicensesEnum* c = (vb6_LicensesEnum*)calloc(1, sizeof(vb6_LicensesEnum));
+    if (!c) return E_OUTOFMEMORY;
+    c->lpVtbl = &g_vb6LicensesEnumVtbl;
+    c->refCount = 1;
+    c->total = e->total;
+    c->pos = e->pos;
+    if (c->total > 0) {
+        c->progIds = (BSTR*)calloc((size_t)c->total, sizeof(BSTR));
+        c->keys = (BSTR*)calloc((size_t)c->total, sizeof(BSTR));
+        if (!c->progIds || !c->keys) { vb6_LicensesEnumFreeData(c); free(c); return E_OUTOFMEMORY; }
+        for (int32_t i = 0; i < c->total; i++) {
+            c->progIds[i] = SysAllocString(e->progIds[i] ? e->progIds[i] : L"");
+            c->keys[i] = SysAllocString(e->keys[i] ? e->keys[i] : L"");
+        }
+    }
+    *ppEnum = (IEnumVARIANT*)c;
+    return S_OK;
+}
+static const IEnumVARIANTVtbl g_vb6LicensesEnumVtbl = {
+    vble_QueryInterface,
+    vble_AddRef,
+    vble_Release,
+    vble_Next,
+    vble_Skip,
+    vble_Reset,
+    vble_Clone,
+};
+
 #define VBL_D_ITEM      0
 #define VBL_D_COUNT     1
 #define VBL_D_ADD       2
@@ -3119,9 +3251,14 @@ static HRESULT STDMETHODCALLTYPE vbl_Invoke(IDispatch* self, DISPID dispIdMember
         g_licenseCount = 0;
         return S_OK;
     }
-    case VBL_D_NEWENUM:
-        /* 登记为残余边界: For Each over Licenses 未实现 (真实工程无此用法) */
-        return E_NOTIMPL;
+    case VBL_D_NEWENUM: {
+        if (!pVarResult) return S_OK;
+        vb6_LicensesEnum* e = vb6_LicensesEnumNew();
+        if (!e) return E_OUTOFMEMORY;
+        pVarResult->vt = VT_UNKNOWN;
+        pVarResult->punkVal = (IUnknown*)e;
+        return S_OK;
+    }
     default:
         return DISP_E_MEMBERNOTFOUND;
     }

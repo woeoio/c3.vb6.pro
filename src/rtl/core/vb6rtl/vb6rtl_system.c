@@ -23,11 +23,13 @@
 #include <oleauto.h>
 #include <olectl.h>
 #include <windows.h>
+#include <winspool.h>   /* b994: EnumPrintersW / GetDefaultPrinterW */
 #endif
 
 // P24-08: MessageBoxW (user32) + GetConsoleWindow (kernel32)
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "kernel32.lib")
+#pragma comment(lib, "winspool.lib")   /* b994: EnumPrintersW / GetDefaultPrinterW */
 
 // ============================================================
 
@@ -1545,13 +1547,16 @@ void vb6_Printer_SetCurrentY(int32_t y) { g_printerCurrentY = y; }
 // cDlg.cls 的 `If Not Printer Is Nothing Then ... hDC = Printer.hDC` 与
 // `For Each iPrn In Printers` 此前分别生成 me->Printer (C2039) / Printers
 // (C2065) — 裸名拦截 (cgen_expr_ident_builtin.inc) 之后由此三个 RTL 入口承接。
+// b994: 裸值 (`Set x = Printer` / `Is Nothing`) 交 Printer IDispatch 单例, 不再交
+// HDC 哨兵 (那是 `Printer.hDC` 专用; 无打印机时恒 NULL ⇒ Set 得 Nothing)。
 void* vb6_Printer_Object(void) {
-    vb6_Printer_EnsureDC();
-    return (void*)g_printerDC;
+    return vb6_Printer_Dispatch();
 }
 
+// b994: 裸 `Screen` 交 Screen IDispatch 单例 (`Set x = Screen` 得到真对象;
+// 以前返 NULL 哨兵 ⇒ Nothing)。
 void* vb6_Screen_Object(void) {
-    return (void*)0;  /* Screen 对象哨兵: 未建模成员落 NULL 槽, 无害 */
+    return vb6_Screen_Dispatch();
 }
 
 void* vb6_Printer_hDC(void) {
@@ -1559,10 +1564,10 @@ void* vb6_Printer_hDC(void) {
     return (void*)g_printerDC;
 }
 
+// b994: 裸 `Printers` (`Set x = Printers` / `For Each p In Printers`) 交 Printers
+// IDispatch 单例 (带 Count / Item / _NewEnum); 原先交空 RTL Collection.
 void* vb6_Printers_Collection(void) {
-    // 空 RTL Collection — vb6_ForEach_Init 对 vb6_Collection_* 原生支持
-    // (vb6_Collection_IsCollection 分支), 集合空 → For Each 循环零次。
-    return vb6_Collection_New();
+    return vb6_Printers_Dispatch();
 }
 
 // C2224 Printer/Printers 数据属性族 (声明与理由见 vb6rtl_builtin.h)。
@@ -1577,15 +1582,110 @@ static BSTR vb6_prn_EmptyStr(void) {
 static int32_t g_printerCopies = 1;        /* VB6 默认 Copies = 1 */
 static int32_t g_printerPrintQuality = 0;
 
+/* b994: 真实打印机枚举 (EnumPrintersW level 2) —— Printers.Count / Printers(i)
+   的数据源。进程级缓存 (首问懒加载); 无打印机时 Count=0 (For Each 零次, 与旧口径一致).
+   Printers_Item 结构体字段只被读 (vb6_BSTR_Assign 复制), 别名缓存 BSTR 安全. */
+#define VB6_MAX_PRINTERS 128
+typedef struct vb6_PrinterEntry {
+    BSTR device;
+    BSTR port;
+    BSTR driver;
+} vb6_PrinterEntry;
+
+static vb6_PrinterEntry g_printerList[VB6_MAX_PRINTERS];
+static int32_t g_printerListCount = -1;   /* -1 = 尚未枚举 */
+
+static void vb6_PrinterListEnsure(void) {
+    if (g_printerListCount >= 0) return;
+    g_printerListCount = 0;
+    DWORD needed = 0, returned = 0;
+    EnumPrintersW(PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS, NULL, 2,
+                  NULL, 0, &needed, &returned);
+    if (needed == 0) return;
+    BYTE* buf = (BYTE*)malloc(needed);
+    if (!buf) return;
+    if (EnumPrintersW(PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS, NULL, 2,
+                      buf, needed, &needed, &returned) && returned > 0) {
+        PRINTER_INFO_2W* arr = (PRINTER_INFO_2W*)buf;
+        int32_t n = (int32_t)returned;
+        if (n > VB6_MAX_PRINTERS) n = VB6_MAX_PRINTERS;
+        for (int32_t i = 0; i < n; i++) {
+            g_printerList[i].device = SysAllocString(arr[i].pPrinterName ? arr[i].pPrinterName : L"");
+            g_printerList[i].port   = SysAllocString(arr[i].pPortName ? arr[i].pPortName : L"");
+            g_printerList[i].driver = SysAllocString(arr[i].pDriverName ? arr[i].pDriverName : L"");
+        }
+        g_printerListCount = n;
+    }
+    free(buf);
+}
+
+/* 默认打印机名 (owned BSTR; 无默认/无打印机 => NULL) */
+static BSTR vb6_PrinterDefaultName(void) {
+    DWORD n = 0;
+    GetDefaultPrinterW(NULL, &n);
+    if (n == 0) return NULL;
+    wchar_t* buf = (wchar_t*)malloc((size_t)n * sizeof(wchar_t));
+    if (!buf) return NULL;
+    BSTR res = NULL;
+    if (GetDefaultPrinterW(buf, &n)) res = SysAllocString(buf);
+    free(buf);
+    return res;
+}
+
+static BSTR vb6_PrinterDefaultPort(void) {
+    BSTR def = vb6_PrinterDefaultName();
+    BSTR res = NULL;
+    if (def) {
+        vb6_PrinterListEnsure();
+        for (int32_t i = 0; i < g_printerListCount; i++) {
+            if (g_printerList[i].device
+                && _wcsicmp(g_printerList[i].device, def) == 0) {
+                res = SysAllocString(g_printerList[i].port ? g_printerList[i].port : L"");
+                break;
+            }
+        }
+        SysFreeString(def);
+    }
+    return res ? res : SysAllocString(L"");
+}
+
+/* 按索引取设备名/端口 (owned BSTR, 调用方收): index<0 = 默认打印机; 越界 => 空串 */
+static BSTR vb6_PrinterNameAt(int32_t index) {
+    if (index < 0) {
+        BSTR d = vb6_PrinterDefaultName();
+        return d ? d : SysAllocString(L"");
+    }
+    vb6_PrinterListEnsure();
+    if (index >= 0 && index < g_printerListCount) {
+        return SysAllocString(g_printerList[index].device ? g_printerList[index].device : L"");
+    }
+    return SysAllocString(L"");
+}
+
+static BSTR vb6_PrinterPortAt(int32_t index) {
+    if (index < 0) return vb6_PrinterDefaultPort();
+    vb6_PrinterListEnsure();
+    if (index >= 0 && index < g_printerListCount) {
+        return SysAllocString(g_printerList[index].port ? g_printerList[index].port : L"");
+    }
+    return SysAllocString(L"");
+}
+
 int32_t vb6_Printers_Count(void) {
-    return 0;  /* 尚未 EnumPrinters: 与集合空 (For Each 零次) 保持一致 */
+    vb6_PrinterListEnsure();
+    return g_printerListCount;
 }
 
 vb6_PrinterInfo vb6_Printers_Item(int32_t index) {
     vb6_PrinterInfo info;
-    (void)index;
-    info.DeviceName = vb6_prn_EmptyStr();
-    info.Port = vb6_prn_EmptyStr();
+    vb6_PrinterListEnsure();
+    if (index >= 0 && index < g_printerListCount) {
+        info.DeviceName = g_printerList[index].device;
+        info.Port = g_printerList[index].port;
+    } else {
+        info.DeviceName = vb6_prn_EmptyStr();
+        info.Port = vb6_prn_EmptyStr();
+    }
     info.Copies = g_printerCopies;
     info.PrintQuality = g_printerPrintQuality;
     return info;
@@ -1593,8 +1693,8 @@ vb6_PrinterInfo vb6_Printers_Item(int32_t index) {
 
 // 这两枚是**出口**：按 owned BSTR 交卷（K13 的 owned 名单在册），调用方语句末会放它
 // ⇒ 每次都得新造一枚，不能交共享的那一枚（否则回收刀放掉全局空串 ⇒ 堆损坏）。
-BSTR vb6_Printer_DeviceName(void) { return SysAllocString(L""); }
-BSTR vb6_Printer_Port(void) { return SysAllocString(L""); }
+BSTR vb6_Printer_DeviceName(void) { return vb6_PrinterNameAt(-1); }
+BSTR vb6_Printer_Port(void) { return vb6_PrinterPortAt(-1); }
 int32_t vb6_Printer_Copies(void) { return g_printerCopies; }
 void vb6_Printer_SetCopies(int32_t copies) { g_printerCopies = copies; }
 int32_t vb6_Printer_PrintQuality(void) { return g_printerPrintQuality; }
@@ -1720,6 +1820,13 @@ typedef struct vb6_NamedDisp {
     vb6_NamedDispNewEnumFn newEnum; /* b993: NULL = 不支持 _NewEnum */
 } vb6_NamedDisp;
 
+/* b994: Printer 晚绑定对象带索引: -1 = 默认 Printer 单例, >=0 = Printers(i) 元素
+   (g_printerPool). base 必须首字段 —— vb6_namedDisp_Invoke 传的 self 即 &base. */
+typedef struct vb6_PrinterDisp {
+    vb6_NamedDisp base;
+    int32_t index;
+} vb6_PrinterDisp;
+
 static HRESULT STDMETHODCALLTYPE vb6_namedDisp_QueryInterface(IDispatch* self, REFIID riid, void** ppv) {
     if (!ppv) return E_POINTER;
     *ppv = NULL;
@@ -1808,6 +1915,14 @@ static int32_t vb6_ndIsPut(WORD wFlags) {
 static int32_t vb6_ndLong(const VARIANT* v) {
     if (!v) return 0;
     return vb6_VariantToLong(*(const vb6_VARIANT*)v);
+}
+static double vb6_ndDouble(const VARIANT* v) {
+    if (!v) return 0.0;
+    return vb6_VariantToDouble(*(const vb6_VARIANT*)v);
+}
+/* b994: 可选实参缺省判定 (调用方省略 / VT_ERROR(ParamNotfound) / VT_EMPTY 都算缺省) */
+static int32_t vb6_ndPresent(const VARIANT* v) {
+    return v && v->vt != VT_ERROR && v->vt != VT_EMPTY;
 }
 static void* vb6_ndObj(const VARIANT* v) {
     if (!v) return NULL;
@@ -1930,16 +2045,25 @@ void* vb6_Screen_Dispatch(void) {
 #define ND_PRINTER_SCALEMODE   13
 #define ND_PRINTER_DRAWWIDTH   14
 #define ND_PRINTER_FORECOLOR   15
+/* b994: late-bound drawing methods (static Printer.PSet etc. already go through the
+   canvas table; o As Object / VB.Global.Printer now reach them through Invoke). */
+#define ND_PRINTER_PSET        16
+#define ND_PRINTER_LINE        17
+#define ND_PRINTER_CIRCLE      18
+#define ND_PRINTER_POINT       19
+#define ND_PRINTER_CLS         20
 
 static const wchar_t* const kPrinterDispNames[] = {
     L"", L"Print", L"EndDoc", L"NewPage", L"Width", L"Height",
     L"CurrentX", L"CurrentY", L"hDC", L"DeviceName", L"Port",
-    L"Copies", L"PrintQuality", L"ScaleMode", L"DrawWidth", L"ForeColor"
+    L"Copies", L"PrintQuality", L"ScaleMode", L"DrawWidth", L"ForeColor",
+    L"PSet", L"Line", L"Circle", L"Point", L"Cls"
 };
 
 static HRESULT printerDispInvoke(void* self, DISPID id, WORD wFlags,
                                  DISPPARAMS* pdp, VARIANT* out) {
-    (void)self;
+    /* b994: self 是 vb6_PrinterDisp.base; index 决定 DeviceName/Port 取哪枚打印机 */
+    int32_t pidx = ((vb6_PrinterDisp*)self)->index;
     if (vb6_ndIsPut(wFlags)) {
         const VARIANT* a = vb6_ndArg(pdp, 0);
         switch (id) {
@@ -1969,26 +2093,117 @@ static HRESULT printerDispInvoke(void* self, DISPID id, WORD wFlags,
     case ND_PRINTER_CURRENTY:      vb6_ndSetI4(out, vb6_Printer_CurrentY()); return S_OK;
     /* hDC 是句柄: 指针宽 (x64 VT_I8 / x86 VT_I4), 与静态折叠 `(void*)vb6_Printer_hDC()` 同宽 */
     case ND_PRINTER_HDC:           vb6_ndSetPtr(out, vb6_Printer_hDC()); return S_OK;
-    case ND_PRINTER_DEVICENAME:    vb6_ndSetBstr(out, vb6_Printer_DeviceName()); return S_OK;
-    case ND_PRINTER_PORT:          vb6_ndSetBstr(out, vb6_Printer_Port()); return S_OK;
+    case ND_PRINTER_DEVICENAME:    vb6_ndSetBstr(out, vb6_PrinterNameAt(pidx)); return S_OK;
+    case ND_PRINTER_PORT:          vb6_ndSetBstr(out, vb6_PrinterPortAt(pidx)); return S_OK;
     case ND_PRINTER_COPIES:        vb6_ndSetI4(out, vb6_Printer_Copies()); return S_OK;
     case ND_PRINTER_PRINTQUALITY:  vb6_ndSetI4(out, vb6_Printer_PrintQuality()); return S_OK;
     case ND_PRINTER_SCALEMODE:     vb6_ndSetI4(out, vb6_Printer_ScaleMode()); return S_OK;
     case ND_PRINTER_DRAWWIDTH:     vb6_ndSetI4(out, vb6_Printer_DrawGetWidth()); return S_OK;
     case ND_PRINTER_FORECOLOR:     vb6_ndSetI4(out, vb6_Printer_DrawGetForeColor()); return S_OK;
+    /* b994: 晚绑定绘图方法 —— 实参布局按 C3 对 `o.PSet/Line/Circle/Point/Cls` 的
+       扁平化结果 (Step 关键字 parser 未下传; 起点省略的 Line 只剩终点两格). */
+    case ND_PRINTER_PSET: {
+        const VARIANT* ax = vb6_ndArg(pdp, 0);
+        const VARIANT* ay = vb6_ndArg(pdp, 1);
+        const VARIANT* ac = vb6_ndArg(pdp, 2);
+        int hasColor = vb6_ndPresent(ac) ? 1 : 0;
+        vb6_Printer_PSet(0, 1, vb6_ndDouble(ax), vb6_ndDouble(ay),
+                         hasColor, hasColor ? vb6_ndLong(ac) : 0);
+        return S_OK;
+    }
+    case ND_PRINTER_LINE: {
+        UINT n = pdp ? pdp->cArgs : 0;
+        double x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0;
+        int hasColor = 0, has1 = 1;
+        int32_t color = 0, style = 0;
+        if (n >= 4) {
+            x1 = vb6_ndDouble(vb6_ndArg(pdp, 0));
+            y1 = vb6_ndDouble(vb6_ndArg(pdp, 1));
+            x2 = vb6_ndDouble(vb6_ndArg(pdp, 2));
+            y2 = vb6_ndDouble(vb6_ndArg(pdp, 3));
+            if (n >= 5 && vb6_ndPresent(vb6_ndArg(pdp, 4))) { hasColor = 1; color = vb6_ndLong(vb6_ndArg(pdp, 4)); }
+            if (n >= 6 && vb6_ndPresent(vb6_ndArg(pdp, 5))) style = vb6_ndLong(vb6_ndArg(pdp, 5));
+        } else {
+            has1 = 0;   /* Line -(x2, y2): 起点从 CurrentX/CurrentY 起笔 */
+            x2 = vb6_ndDouble(vb6_ndArg(pdp, 0));
+            y2 = vb6_ndDouble(vb6_ndArg(pdp, 1));
+            if (n >= 3 && vb6_ndPresent(vb6_ndArg(pdp, 2))) { hasColor = 1; color = vb6_ndLong(vb6_ndArg(pdp, 2)); }
+            if (n >= 4 && vb6_ndPresent(vb6_ndArg(pdp, 3))) style = vb6_ndLong(vb6_ndArg(pdp, 3));
+        }
+        vb6_Printer_Line(0, has1, x1, y1, 0, 1, x2, y2, hasColor, color, style);
+        return S_OK;
+    }
+    case ND_PRINTER_CIRCLE: {
+        UINT n = pdp ? pdp->cArgs : 0;
+        double cx = vb6_ndDouble(vb6_ndArg(pdp, 0));
+        double cy = vb6_ndDouble(vb6_ndArg(pdp, 1));
+        double cr = vb6_ndDouble(vb6_ndArg(pdp, 2));
+        int hasColor = 0, hasStart = 0, hasEnd = 0, hasAspect = 0;
+        int32_t color = 0;
+        double sA = 0.0, eA = 0.0, asp = 0.0;
+        if (n >= 4 && vb6_ndPresent(vb6_ndArg(pdp, 3))) { hasColor = 1; color = vb6_ndLong(vb6_ndArg(pdp, 3)); }
+        if (n >= 5 && vb6_ndPresent(vb6_ndArg(pdp, 4))) { hasStart = 1; sA = vb6_ndDouble(vb6_ndArg(pdp, 4)); }
+        if (n >= 6 && vb6_ndPresent(vb6_ndArg(pdp, 5))) { hasEnd = 1; eA = vb6_ndDouble(vb6_ndArg(pdp, 5)); }
+        if (n >= 7 && vb6_ndPresent(vb6_ndArg(pdp, 6))) { hasAspect = 1; asp = vb6_ndDouble(vb6_ndArg(pdp, 6)); }
+        vb6_Printer_Circle(0, 1, cx, cy, cr, hasColor, color,
+                           hasStart, sA, hasEnd, eA, hasAspect, asp);
+        return S_OK;
+    }
+    case ND_PRINTER_POINT: {
+        double px = vb6_ndDouble(vb6_ndArg(pdp, 0));
+        double py = vb6_ndDouble(vb6_ndArg(pdp, 1));
+        vb6_ndSetI4(out, vb6_Printer_Point(px, py));
+        return S_OK;
+    }
+    case ND_PRINTER_CLS:
+        /* 与静态 `Printer.Cls` 同一出口 (画布表 cls@Printer -> vb6_Printer_EndDoc) */
+        vb6_Printer_EndDoc();
+        return S_OK;
     default:
         return DISP_E_MEMBERNOTFOUND;
     }
 }
 
-static vb6_NamedDisp g_printerDisp = {
-    NULL, 1, kPrinterDispNames,
-    (int)(sizeof(kPrinterDispNames) / sizeof(kPrinterDispNames[0])),
-    DISPID_UNKNOWN, printerDispInvoke, NULL
+static vb6_PrinterDisp g_printerDisp = {
+    { NULL, 1, kPrinterDispNames,
+      (int)(sizeof(kPrinterDispNames) / sizeof(kPrinterDispNames[0])),
+      DISPID_UNKNOWN, printerDispInvoke, NULL },
+    -1
 };
 void* vb6_Printer_Dispatch(void) {
-    if (!g_printerDisp.lpVtbl) g_printerDisp.lpVtbl = &g_vb6NamedDispVtbl;
-    return (void*)&g_printerDisp;
+    if (!g_printerDisp.base.lpVtbl) g_printerDisp.base.lpVtbl = &g_vb6NamedDispVtbl;
+    return (void*)&g_printerDisp.base;
+}
+
+/* b994: Printers(i) 晚绑定元素 —— 每枚索引一枚静态池对象 (base.index = i), 永不释放;
+   与 Printer 单例共用同一 invoke 回调, DeviceName/Port 按池索引回不同设备. */
+static vb6_PrinterDisp g_printerPool[VB6_MAX_PRINTERS];
+
+static void* vb6_Printer_At(int32_t index) {
+    vb6_PrinterListEnsure();
+    if (index < 0 || index >= g_printerListCount || index >= VB6_MAX_PRINTERS) return NULL;
+    vb6_PrinterDisp* d = &g_printerPool[index];
+    if (!d->base.lpVtbl) {
+        d->base.lpVtbl = &g_vb6NamedDispVtbl;
+        d->base.ref = 1;
+        d->base.names = kPrinterDispNames;
+        d->base.nameCount = (int)(sizeof(kPrinterDispNames) / sizeof(kPrinterDispNames[0]));
+        d->base.defaultDispId = DISPID_UNKNOWN;
+        d->base.invoke = printerDispInvoke;
+        d->base.newEnum = NULL;
+        d->index = index;
+    }
+    return (void*)&d->base;
+}
+
+/* b994: TypeName 认 Printers(i) 池对象 (除默认 Printer 单例之外) */
+int32_t vb6_Printer_IsDispatch(void* p) {
+    if (!p) return 0;
+    if (p == (void*)&g_printerDisp.base) return 1;
+    for (int i = 0; i < VB6_MAX_PRINTERS; i++) {
+        if (g_printerPool[i].base.lpVtbl && p == (void*)&g_printerPool[i].base) return 1;
+    }
+    return 0;
 }
 
 /* ---- b993: Forms / Printers 的 _NewEnum (IEnumVARIANT) ----
@@ -2056,7 +2271,7 @@ static HRESULT STDMETHODCALLTYPE vb6_ce_Next(IEnumVARIANT* self, ULONG celt,
             rgVar[got].pdispVal = (IDispatch*)vb6_UC_WrapHostObject(hwnd);
             got++;
         } else {
-            void* p = vb6_Printer_Dispatch();
+            void* p = vb6_Printer_At(idx);   /* b994: 按索引交 Printers(idx) 对象 */
             if (!p) continue;
             rgVar[got].vt = VT_DISPATCH;
             rgVar[got].pdispVal = (IDispatch*)p;
@@ -2153,17 +2368,29 @@ static HRESULT printersDispInvoke(void* self, DISPID id, WORD wFlags,
     case ND_FORMS_COUNT:
         vb6_ndSetI4(out, vb6_Printers_Count());
         return S_OK;
-    case ND_FORMS_ITEM:
-        /* 集合尚未 EnumPrinters (Count=0); 元素按 Printer 单例交出 */
-        vb6_ndSetObj(out, vb6_Printer_Dispatch());
+    case ND_FORMS_ITEM: {
+        /* b994: Printers(i) 0-based (与静态 Printers(i) / 语料循环同口径);
+           索引缺失/越界 => Nothing (以前无条件交 Printer 单例). */
+        if (!pdp || pdp->cArgs < 1) {
+            if (out) { out->vt = VT_DISPATCH; out->pdispVal = NULL; }
+            return S_OK;
+        }
+        int32_t idx = vb6_ndLong(vb6_ndArg(pdp, 0));
+        void* pr = vb6_Printer_At(idx);
+        if (pr) {
+            vb6_ndSetObj(out, pr);
+        } else if (out) {
+            out->vt = VT_DISPATCH;
+            out->pdispVal = NULL;
+        }
         return S_OK;
+    }
     default:
         return DISP_E_MEMBERNOTFOUND;
     }
 }
 
-/* b993: Printers._NewEnum —— 按 Count 逐项交 Printer 单例 (AddRef); 当前 Count 恒 0
-   (未 EnumPrinters) ⇒ 零轮, 与集合空一致。 */
+/* b993/b994: Printers._NewEnum —— 按 EnumPrinters 的 Count 逐项交 Printers(idx) 对象. */
 static HRESULT printersNewEnum(void* self, VARIANT* out) {
     (void)self;
     if (!out) return S_OK;

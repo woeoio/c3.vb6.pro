@@ -22,6 +22,10 @@
 #      (handles x64 VT_I8; TypeName Screen/Printer/Forms/Printers; fixture b992).
 #   R8 b993 Forms/Printers _NewEnum: DISPID -4 handled by named dispatch, IEnumVARIANT
 #      results (Forms = wrapped host objects, Printers = Printer singleton); fixture b993.
+#   R9 b994 remaining boundaries: Licenses._NewEnum, late-bound Printer draw methods
+#      (PSet/Line/Circle/Point/Cls), raw Set x = Screen/Printer/Printers returning
+#      IDispatch singletons, Printers.Count/Item/_NewEnum via EnumPrintersW with
+#      per-index Printer objects; fixture b994.
 #
 # Usage: powershell -File scripts\check_vb_olb.ps1   (PASS = exit 0)
 
@@ -183,9 +187,33 @@ foreach ($f in @('tests\b993_coll_newenum\b993.vbp','tests\b993_coll_newenum\Mod
 if (-not $rt.Contains('b993_coll_newenum\b993.vbp')) { $bad += 'R8 fixture vbp not registered in tests/run_tests.ps1' }
 if (-not $rt.Contains('B993-FE=1|Form993:Form993;')) { $bad += 'R8 B993 expected output missing in tests/run_tests.ps1' }
 
+# ---- R9: b994 remaining boundaries (Licenses._NewEnum / Printer draw / raw Set / EnumPrinters) ----
+if (-not $rtlCom.Contains('case VBL_D_NEWENUM:')) { $bad += 'R9 Licenses _NewEnum dispatch missing' }
+if (-not $rtlCom.Contains('vb6_LicensesEnumNew()')) { $bad += 'R9 Licenses enumerator constructor missing' }
+if (-not $rtlCom.Contains('pVarResult->punkVal = (IUnknown*)e;')) { $bad += 'R9 Licenses _NewEnum must return VT_UNKNOWN IEnumVARIANT' }
+if (-not $rtlSystem.Contains('EnumPrintersW(PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS')) { $bad += 'R9 Printers count must use EnumPrintersW' }
+if (-not $rtlSystem.Contains('GetDefaultPrinterW(')) { $bad += 'R9 Printer.DeviceName default lookup missing' }
+if (-not $rtlSystem.Contains('L"PSet", L"Line", L"Circle", L"Point", L"Cls"')) { $bad += 'R9 Printer named dispatch draw methods missing' }
+if (-not $rtlSystem.Contains('vb6_Printer_Line(0, has1, x1, y1, 0, 1, x2, y2, hasColor, color, style);')) { $bad += 'R9 Printer.Line handler missing' }
+if (-not $rtlSystem.Contains('vb6_Printer_Circle(0, 1, cx, cy, cr, hasColor, color,')) { $bad += 'R9 Printer.Circle handler missing' }
+if (-not $rtlSystem.Contains('vb6_Printer_Point(px, py)')) { $bad += 'R9 Printer.Point handler missing' }
+if (-not $rtlSystem.Contains('void* vb6_Printer_At(int32_t index)')) { $bad += 'R9 per-index Printer objects missing' }
+if (-not $rtlSystem.Contains('void* vb6_Printer_Object(void) {')) { $bad += 'R9 Printer_Object missing' }
+if (-not $rtlSystem.Contains('vb6_Printer_Dispatch();')) { $bad += 'R9 Printer_Object must return dispatch singleton' }
+if (-not $rtlSystem.Contains('vb6_Screen_Dispatch();')) { $bad += 'R9 Screen_Object must return dispatch singleton' }
+if (-not $rtlSystem.Contains('return vb6_Printers_Dispatch();')) { $bad += 'R9 Printers_Collection must return Printers dispatch' }
+if (-not $rtlSystem.Contains('vb6_ndSetObj(out, pr);')) { $bad += 'R9 Printers.Item must return per-index Printer object' }
+if (-not $rtlConv.Contains('vb6_Printer_IsDispatch(v.pdispVal)')) { $bad += 'R9 TypeName must recognize per-index Printer objects' }
+if (-not $rtlRuntimeH.Contains('vb6_Printer_IsDispatch')) { $bad += 'R9 vb6_Printer_IsDispatch declaration missing' }
+foreach ($f in @('tests\b994_vb_boundaries\b994.vbp','tests\b994_vb_boundaries\Mod994.bas')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { $bad += ('R9 fixture missing: ' + $f) }
+}
+if (-not $rt.Contains('b994_vb_boundaries\b994.vbp')) { $bad += 'R9 fixture vbp not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('B994-LIC=2|Alpha.Lib=K1;Beta.Lib=K2;|True')) { $bad += 'R9 B994 expected output missing in tests/run_tests.ps1' }
+
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum)"
+Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum, R9 remaining boundaries)"
 exit 0

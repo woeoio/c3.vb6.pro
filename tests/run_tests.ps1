@@ -8921,6 +8921,29 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-Vbp 'b993_coll_newenum' "$Tests\b993_coll_newenum\b993.vbp" $b993Expected
     Test-Vbp 'b993_coll_newenum_x86' "$Tests\b993_coll_newenum\b993.vbp" $b993Expected -Arch "x86"
+    # b994: remaining VB library boundaries (ai/120 section 7/6):
+    #   Licenses._NewEnum, late-bound Printer draw methods, raw Set x = Screen/Printer/Printers,
+    #   Printers.Count/Item/_NewEnum via EnumPrintersW (0 or N printers on the host).
+    $b994Expected = @(
+        "B994-LIC=2|Alpha.Lib=K1;Beta.Lib=K2;|True",
+        "B994-GLIC=2|True",
+        "B994-PSET=True",
+        "B994-LINE=True",
+        "B994-LINE2=True",
+        "B994-CIRCLE=True",
+        "B994-POINT=True",
+        "B994-CLS=True",
+        "B994-SETSCR=Screen|True|True",
+        "B994-SETPRN=Printer|True|True",
+        "B994-SETPRNS=Printers|True|True",
+        "B994-PEN=True|True",
+        "B994-PEST=True",
+        "B994-PBOUND=True",
+        "B994-OK=True",
+        "B994-DONE"
+    )
+    Test-Vbp 'b994_vb_boundaries' "$Tests\b994_vb_boundaries\b994.vbp" $b994Expected
+    Test-Vbp 'b994_vb_boundaries_x86' "$Tests\b994_vb_boundaries\b994.vbp" $b994Expected -Arch "x86"
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204

@@ -1052,7 +1052,8 @@ BSTR vb6_TypeName(vb6_VARIANT v) {
     /* b992: VB.Global 的四枚晚绑定对象单例, TypeName 答对象类名 (与 App/Clipboard 同款) */
     if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_Screen_Dispatch())
         return vb6_BSTR_FromStr(L"Screen");
-    if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_Printer_Dispatch())
+    if (v.vt == vb6_vtDispatch
+        && (v.pdispVal == vb6_Printer_Dispatch() || vb6_Printer_IsDispatch(v.pdispVal)))
         return vb6_BSTR_FromStr(L"Printer");
     if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_Forms_Dispatch())
         return vb6_BSTR_FromStr(L"Forms");

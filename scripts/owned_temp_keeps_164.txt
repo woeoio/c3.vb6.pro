@@ -259,7 +259,7 @@ vb6_TimeValue|0	0	handoff-reads:vb6_DateParse	0	open	BSTR
 vb6_Trim|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_TrimV|0	1	store	0	open	VARIANT
 vb6_TryDateValQuiet|0	0	handoff-reads:vb6_TryDateFromStr	0	open	BSTR
-vb6_TypeName|0	0	handoff-to-plain:vb6_Host_TypeNameOf	0	open	VARIANT
+vb6_TypeName|0	0	handoff-to-plain:vb6_Printer_IsDispatch	0	open	VARIANT
 vb6_UCase_str|0	0	handoff-reads:vb6_UCase	0	open	BSTR
 vb6_UCase|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_UCaseV|0	1	store	0	open	VARIANT

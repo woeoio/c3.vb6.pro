@@ -102,6 +102,8 @@ void* vb6_Screen_Dispatch(void);
 void* vb6_Printer_Dispatch(void);
 void* vb6_Forms_Dispatch(void);
 void* vb6_Printers_Dispatch(void);
+/* b994: Printers(i) 池对象识别 (TypeName 认 Printer; 默认单例之外还有索引对象) */
+int32_t vb6_Printer_IsDispatch(void* p);
 
 #ifdef __cplusplus
 }
