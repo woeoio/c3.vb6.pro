@@ -96,6 +96,12 @@ vb6_VARIANT vb6_LoadResString(vb6_VARIANT resourceId);
 extern void* vb6_VB_Global;
 // b990: VBGlobal.Licenses collection (IDispatch 单例: Count/Item/Add/Remove/Clear)
 void* vb6_Licenses_Object(void);
+// b992: VB.Global.Screen/.Printer/.Forms/.Printers 晚绑定 IDispatch 单例
+// (vbglobal_Invoke 返回它们; Screen/Printer 句柄按 x64 VT_I8 / x86 VT_I4)
+void* vb6_Screen_Dispatch(void);
+void* vb6_Printer_Dispatch(void);
+void* vb6_Forms_Dispatch(void);
+void* vb6_Printers_Dispatch(void);
 
 #ifdef __cplusplus
 }

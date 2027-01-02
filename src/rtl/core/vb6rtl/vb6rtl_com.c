@@ -2818,11 +2818,21 @@ static HRESULT STDMETHODCALLTYPE vbglobal_Invoke(IDispatch* self, DISPID dispIdM
     case VBG_D_SCREEN:
     case VBG_D_PRINTER:
     case VBG_D_FORMS:
-    case VBG_D_PRINTERS:
-        /* C3 把 Screen 建模成 NULL 哨兵、Printer 建模成 HDC 哨兵, Forms/Printers 是原生
-           RTL Collection (不是 IDispatch), 都不能安全放进 VT_DISPATCH 结果槽。这里返回
-           Empty; 静态写法 `VB.Screen` / `VB.Printer` / `VB.Forms` 走编译期折叠不受影响。 */
+    case VBG_D_PRINTERS: {
+        /* b992: 四个成员各有一枚晚绑定 IDispatch 单例 (vb6rtl_system.c)。b990 曾因
+           Screen/Printer 是哨兵、Forms/Printers 是原生 Collection 而返回 Empty; 现在
+           晚绑定 `g.Screen.Width` / `g.Printer.hDC` / `g.Forms.Count` / `g.Printers.Count`
+           与静态折叠同源同口径。 */
+        void* obj = (dispIdMember == VBG_D_SCREEN) ? vb6_Screen_Dispatch()
+                  : (dispIdMember == VBG_D_PRINTER) ? vb6_Printer_Dispatch()
+                  : (dispIdMember == VBG_D_FORMS) ? vb6_Forms_Dispatch()
+                  : vb6_Printers_Dispatch();
+        if (pVarResult && obj) {
+            vb6_VARIANT out = vb6_VariantObject(obj);
+            memcpy(pVarResult, &out, sizeof(out));
+        }
         return S_OK;
+    }
     default:
         return DISP_E_MEMBERNOTFOUND;
     }

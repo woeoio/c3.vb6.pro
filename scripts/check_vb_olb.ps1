@@ -18,6 +18,8 @@
 #   R5 64-bit handle width: Screen/Printer handle types, LongPtr COM pack, LongPtr VarCmp,
 #      App.hInstance VT_I8, Clipboard.GetData/StdPicture.Handle VT_I8, host model hWnd/hDC/Icon.
 #   R6 fixture + harness registration.
+#   R7 b992 VB.Global late-bound Screen/Printer/Forms/Printers IDispatch singletons
+#      (handles x64 VT_I8; TypeName Screen/Printer/Forms/Printers; fixture b992).
 #
 # Usage: powershell -File scripts\check_vb_olb.ps1   (PASS = exit 0)
 
@@ -50,6 +52,7 @@ $rtlRuntimeH = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_runtime.h'
 $rtlC = Read-Text 'src\rtl\core\vb6rtl\vb6rtl.c'
 $rtlArrayH = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_array.h'
 $rtlSystem = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_system.c'
+$rtlConv = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_conv.c'
 $rtlBuiltinH = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_builtin.h'
 $comPackC = Read-Text 'src\rtl\core\vb6com\vb6com_pack.c'
 $comH = Read-Text 'src\rtl\core\vb6com\vb6com.h'
@@ -144,6 +147,24 @@ foreach ($f in @('tests\b990_vb_olb\vb990.vbp','tests\b990_vb_olb\Mod990.bas','t
 if (-not $rt.Contains('b990_vb_olb\vb990.vbp')) { $bad += 'R6 fixture vbp not registered in tests/run_tests.ps1' }
 if (-not $rt.Contains('b990_vb_olb_ptr_shape')) { $bad += 'R6 PtrProbe codegen-note not registered in tests/run_tests.ps1' }
 if (-not $rt.Contains('check_vb_olb.ps1')) { $bad += 'R6 sentinel not referenced in tests/run_tests.ps1' }
+
+# ---- R7: b992 VB.Global late-bound Screen/Printer/Forms/Printers objects ----
+foreach ($sym in @('vb6_Screen_Dispatch','vb6_Printer_Dispatch','vb6_Forms_Dispatch','vb6_Printers_Dispatch')) {
+    if (-not $rtlSystem.Contains('void* ' + $sym + '(void)')) { $bad += ('R7 ' + $sym + ' definition missing') }
+    if (-not $rtlRuntimeH.Contains('void* ' + $sym + '(void);')) { $bad += ('R7 ' + $sym + ' declaration missing') }
+    if (-not $rtlCom.Contains($sym + '()')) { $bad += ('R7 vbglobal_Invoke does not return ' + $sym) }
+}
+if (-not $rtlSystem.Contains('out->vt = VT_I8; out->llVal = (LONGLONG)(intptr_t)p;')) { $bad += 'R7 late-bound handle result must be VT_I8 on x64' }
+if (-not $rtlSystem.Contains('vb6_ndSetHostObj')) { $bad += 'R7 host object wrap helper missing' }
+if (-not $rtlConv.Contains('v.pdispVal == vb6_Screen_Dispatch()')) { $bad += 'R7 TypeName Screen dispatch recognition missing' }
+if (-not $rtlConv.Contains('v.pdispVal == vb6_Printer_Dispatch()')) { $bad += 'R7 TypeName Printer dispatch recognition missing' }
+if (-not $rtlConv.Contains('v.pdispVal == vb6_Forms_Dispatch()')) { $bad += 'R7 TypeName Forms dispatch recognition missing' }
+if (-not $rtlConv.Contains('v.pdispVal == vb6_Printers_Dispatch()')) { $bad += 'R7 TypeName Printers dispatch recognition missing' }
+if ($rtlCom.Contains('不能安全放进 VT_DISPATCH 结果槽')) { $bad += 'R7 vbglobal_Invoke still returns Empty for Screen/Printer/Forms/Printers' }
+foreach ($f in @('tests\b992_vbglobal_objects\b992.vbp','tests\b992_vbglobal_objects\Mod992.bas','tests\b992_vbglobal_objects\Form992.frm')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { $bad += ('R7 fixture missing: ' + $f) }
+}
+if (-not $rt.Contains('b992_vbglobal_objects\b992.vbp')) { $bad += 'R7 fixture vbp not registered in tests/run_tests.ps1' }
 
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }

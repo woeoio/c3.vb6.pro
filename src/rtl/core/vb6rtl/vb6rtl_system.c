@@ -1696,3 +1696,352 @@ void* vb6_Forms_GetActive(void) {
 }
 
 
+// ============================================================
+// b992: VB.Global 的 Screen / Printer / Forms / Printers 晚绑定对象
+//   b990 的 VB.Global (vbglobal_Invoke) 对这四个成员返回 Empty: 静态 `Screen.Width`
+//   走编译期折叠, 而 `Dim g As VB.Global: g.Screen.Width` / `Set x = g.Printer`
+//   这类晚绑定拿不到对象。这里给四者各建一枚 IDispatch 单例 (名字表 + Invoke,
+//   GetTypeInfoCount=0), 成员转发到本文件既有具名出口 (vb6_Screen_* / vb6_Printer_* /
+//   vb6_Forms_* / vb6_Printers_*); 指针/句柄 (ActiveControl/ActiveForm/hDC) 按
+//   x64 VT_I8 / x86 VT_I4 回值, 不截 32 位。单例引用计数只记不释放 (与 App/Clipboard 同款)。
+// ============================================================
+typedef HRESULT (*vb6_NamedDispInvokeFn)(void* self, DISPID id, WORD wFlags,
+                                         DISPPARAMS* pdp, VARIANT* pVarResult);
+
+typedef struct vb6_NamedDisp {
+    const IDispatchVtbl* lpVtbl;
+    LONG ref;
+    const wchar_t* const* names;   /* names[0] unused; names[1..nameCount-1] => DISPID 1.. */
+    int nameCount;
+    DISPID defaultDispId;          /* DISPID_VALUE -> this DISPID; DISPID_UNKNOWN = none */
+    vb6_NamedDispInvokeFn invoke;
+} vb6_NamedDisp;
+
+static HRESULT STDMETHODCALLTYPE vb6_namedDisp_QueryInterface(IDispatch* self, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    *ppv = NULL;
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDispatch)) {
+        *ppv = self;
+        self->lpVtbl->AddRef(self);
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE vb6_namedDisp_AddRef(IDispatch* self) {
+    return (ULONG)InterlockedIncrement(&((vb6_NamedDisp*)self)->ref);
+}
+static ULONG STDMETHODCALLTYPE vb6_namedDisp_Release(IDispatch* self) {
+    vb6_NamedDisp* o = (vb6_NamedDisp*)self;
+    LONG n = InterlockedDecrement(&o->ref);
+    if (n < 1) { o->ref = 1; n = 1; }   /* 静态单例：永不撤销 */
+    return (ULONG)(n - 1);
+}
+static HRESULT STDMETHODCALLTYPE vb6_namedDisp_GetTypeInfoCount(IDispatch* self, UINT* pctinfo) {
+    (void)self;
+    if (pctinfo) *pctinfo = 0;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE vb6_namedDisp_GetTypeInfo(IDispatch* self, UINT iTInfo,
+                                                           LCID lcid, ITypeInfo** ppTInfo) {
+    (void)self; (void)iTInfo; (void)lcid;
+    if (ppTInfo) *ppTInfo = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE vb6_namedDisp_GetIDsOfNames(IDispatch* self, REFIID riid,
+                                                             LPOLESTR* rgszNames, UINT cNames,
+                                                             LCID lcid, DISPID* rgDispId) {
+    vb6_NamedDisp* o = (vb6_NamedDisp*)self;
+    (void)riid; (void)lcid;
+    if (!rgszNames || !rgDispId) return E_POINTER;
+    for (UINT i = 0; i < cNames; i++) {
+        rgDispId[i] = DISPID_UNKNOWN;
+        if (!rgszNames[i]) continue;
+        for (int d = 1; d < o->nameCount; d++) {
+            if (_wcsicmp(rgszNames[i], o->names[d]) == 0) { rgDispId[i] = (DISPID)d; break; }
+        }
+    }
+    return (rgDispId[0] == DISPID_UNKNOWN) ? DISP_E_UNKNOWNNAME : S_OK;
+}
+static HRESULT STDMETHODCALLTYPE vb6_namedDisp_Invoke(IDispatch* self, DISPID dispIdMember,
+                                                      REFIID riid, LCID lcid, WORD wFlags,
+                                                      DISPPARAMS* pdp, VARIANT* pVarResult,
+                                                      EXCEPINFO* pexcep, UINT* puArgErr) {
+    vb6_NamedDisp* o = (vb6_NamedDisp*)self;
+    (void)riid; (void)lcid; (void)pexcep; (void)puArgErr;
+    if (pVarResult) VariantInit(pVarResult);
+    if (!(wFlags & (DISPATCH_METHOD | DISPATCH_PROPERTYGET
+                    | DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)))
+        return DISP_E_MEMBERNOTFOUND;
+    if (dispIdMember == DISPID_VALUE && o->defaultDispId != DISPID_UNKNOWN)
+        dispIdMember = o->defaultDispId;
+    if (dispIdMember < 1 || dispIdMember >= o->nameCount) return DISP_E_MEMBERNOTFOUND;
+    return o->invoke(o, dispIdMember, wFlags, pdp, pVarResult);
+}
+static const IDispatchVtbl g_vb6NamedDispVtbl = {
+    vb6_namedDisp_QueryInterface,
+    vb6_namedDisp_AddRef,
+    vb6_namedDisp_Release,
+    vb6_namedDisp_GetTypeInfoCount,
+    vb6_namedDisp_GetTypeInfo,
+    vb6_namedDisp_GetIDsOfNames,
+    vb6_namedDisp_Invoke
+};
+
+/* 实参取用: COM 约定 rgvarg 逆序, fromFirst=0 是首个形参 */
+static const VARIANT* vb6_ndArg(DISPPARAMS* pdp, UINT fromFirst) {
+    if (!pdp || !pdp->rgvarg || pdp->cArgs <= fromFirst) return NULL;
+    return &pdp->rgvarg[pdp->cArgs - 1 - fromFirst];
+}
+static int32_t vb6_ndIsPut(WORD wFlags) {
+    return (wFlags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
+}
+static int32_t vb6_ndLong(const VARIANT* v) {
+    if (!v) return 0;
+    return vb6_VariantToLong(*(const vb6_VARIANT*)v);
+}
+static void* vb6_ndObj(const VARIANT* v) {
+    if (!v) return NULL;
+    return vb6_VariantToObjectVal(*(const vb6_VARIANT*)v);
+}
+static void vb6_ndSetI4(VARIANT* out, int32_t v) {
+    if (out) { out->vt = VT_I4; out->lVal = (LONG)v; }
+}
+static void vb6_ndSetPtr(VARIANT* out, void* p) {
+    if (!out) return;
+#if defined(_WIN64) || defined(__x86_64__)
+    out->vt = VT_I8; out->llVal = (LONGLONG)(intptr_t)p;
+#else
+    out->vt = VT_I4; out->lVal = (LONG)(intptr_t)p;
+#endif
+}
+static void vb6_ndSetBstr(VARIANT* out, BSTR s) {
+    if (!out) { if (s) SysFreeString(s); return; }
+    out->vt = VT_BSTR; out->bstrVal = s;
+}
+static void vb6_ndSetObj(VARIANT* out, void* obj) {
+    if (!out) return;
+    { vb6_VARIANT v = vb6_VariantObject(obj); memcpy(out, &v, sizeof(v)); }
+}
+/* 宿主窗口 (窗体/控件 HWND) 包装器: vb6_UC_WrapHostObject 交出的初始引用直接归
+   收到槽的那一头 (与 For Each 枚举同款), 不再 AddRef —— 否则 VariantClear 只退到 1,
+   包装器永不释放。空 HWND => Nothing (VT_DISPATCH NULL)。 */
+/* vb6_UC_WrapHostObject lives in vb6forms_uc_internal.h; declare it here so the call
+   does not hit implicit-int (would truncate the 64-bit wrapper pointer to 32 bits). */
+void* vb6_UC_WrapHostObject(void* obj);
+static void vb6_ndSetHostObj(VARIANT* out, void* hwnd) {
+    if (!out) return;
+    if (!hwnd) { out->vt = VT_DISPATCH; out->pdispVal = NULL; return; }
+    { void* wrap = vb6_UC_WrapHostObject(hwnd);
+      out->vt = VT_DISPATCH;
+      out->pdispVal = (IDispatch*)wrap; }
+}
+static BSTR vb6_ndArgBstr(const VARIANT* v, int* owned) {
+    *owned = 0;
+    if (!v) return NULL;
+    if (v->vt == VT_BSTR) return v->bstrVal;
+    *owned = 1;
+    return vb6_VariantToString(*(const vb6_VARIANT*)v);
+}
+
+/* ---- Screen ---- */
+#define ND_SCREEN_WIDTH           1
+#define ND_SCREEN_HEIGHT          2
+#define ND_SCREEN_MOUSEX          3
+#define ND_SCREEN_MOUSEY          4
+#define ND_SCREEN_TWIPSPERPIXELX  5
+#define ND_SCREEN_TWIPSPERPIXELY  6
+#define ND_SCREEN_ACTIVECONTROL   7
+#define ND_SCREEN_ACTIVEFORM      8
+#define ND_SCREEN_MOUSEPOINTER    9
+#define ND_SCREEN_MOUSEICON      10
+
+static const wchar_t* const kScreenDispNames[] = {
+    L"", L"Width", L"Height", L"MouseX", L"MouseY",
+    L"TwipsPerPixelX", L"TwipsPerPixelY", L"ActiveControl", L"ActiveForm",
+    L"MousePointer", L"MouseIcon"
+};
+
+static HRESULT screenDispInvoke(void* self, DISPID id, WORD wFlags,
+                                DISPPARAMS* pdp, VARIANT* out) {
+    (void)self;
+    if (vb6_ndIsPut(wFlags)) {
+        const VARIANT* a = vb6_ndArg(pdp, 0);
+        switch (id) {
+        case ND_SCREEN_MOUSEPOINTER:
+            vb6_Screen_SetMousePointer(vb6_ndLong(a));
+            return S_OK;
+        case ND_SCREEN_MOUSEICON:
+            vb6_Screen_MouseIcon = vb6_ndObj(a);
+            return S_OK;
+        default:
+            return DISP_E_MEMBERNOTFOUND;
+        }
+    }
+    switch (id) {
+    case ND_SCREEN_WIDTH:          vb6_ndSetI4(out, vb6_Screen_Width()); return S_OK;
+    case ND_SCREEN_HEIGHT:         vb6_ndSetI4(out, vb6_Screen_Height()); return S_OK;
+    case ND_SCREEN_MOUSEX:         vb6_ndSetI4(out, vb6_Screen_MouseX()); return S_OK;
+    case ND_SCREEN_MOUSEY:         vb6_ndSetI4(out, vb6_Screen_MouseY()); return S_OK;
+    case ND_SCREEN_TWIPSPERPIXELX: vb6_ndSetI4(out, vb6_Screen_TwipsPerPixelX()); return S_OK;
+    case ND_SCREEN_TWIPSPERPIXELY: vb6_ndSetI4(out, vb6_Screen_TwipsPerPixelY()); return S_OK;
+    /* ActiveControl / ActiveForm 在 VB6 是对象: 有窗口时交宿主包装, 无窗口交 Nothing */
+    case ND_SCREEN_ACTIVECONTROL:  vb6_ndSetHostObj(out, vb6_Screen_ActiveControl()); return S_OK;
+    case ND_SCREEN_ACTIVEFORM:     vb6_ndSetHostObj(out, vb6_Screen_ActiveForm()); return S_OK;
+    case ND_SCREEN_MOUSEPOINTER:   vb6_ndSetI4(out, vb6_Screen_MousePointer()); return S_OK;
+    case ND_SCREEN_MOUSEICON:      vb6_ndSetObj(out, vb6_Screen_MouseIcon); return S_OK;
+    default:
+        return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+static vb6_NamedDisp g_screenDisp = {
+    NULL, 1, kScreenDispNames,
+    (int)(sizeof(kScreenDispNames) / sizeof(kScreenDispNames[0])),
+    DISPID_UNKNOWN, screenDispInvoke
+};
+void* vb6_Screen_Dispatch(void) {
+    if (!g_screenDisp.lpVtbl) g_screenDisp.lpVtbl = &g_vb6NamedDispVtbl;
+    return (void*)&g_screenDisp;
+}
+
+/* ---- Printer ---- */
+#define ND_PRINTER_PRINT        1
+#define ND_PRINTER_ENDDOC       2
+#define ND_PRINTER_NEWPAGE      3
+#define ND_PRINTER_WIDTH        4
+#define ND_PRINTER_HEIGHT       5
+#define ND_PRINTER_CURRENTX     6
+#define ND_PRINTER_CURRENTY     7
+#define ND_PRINTER_HDC          8
+#define ND_PRINTER_DEVICENAME   9
+#define ND_PRINTER_PORT        10
+#define ND_PRINTER_COPIES      11
+#define ND_PRINTER_PRINTQUALITY 12
+#define ND_PRINTER_SCALEMODE   13
+#define ND_PRINTER_DRAWWIDTH   14
+#define ND_PRINTER_FORECOLOR   15
+
+static const wchar_t* const kPrinterDispNames[] = {
+    L"", L"Print", L"EndDoc", L"NewPage", L"Width", L"Height",
+    L"CurrentX", L"CurrentY", L"hDC", L"DeviceName", L"Port",
+    L"Copies", L"PrintQuality", L"ScaleMode", L"DrawWidth", L"ForeColor"
+};
+
+static HRESULT printerDispInvoke(void* self, DISPID id, WORD wFlags,
+                                 DISPPARAMS* pdp, VARIANT* out) {
+    (void)self;
+    if (vb6_ndIsPut(wFlags)) {
+        const VARIANT* a = vb6_ndArg(pdp, 0);
+        switch (id) {
+        case ND_PRINTER_CURRENTX:     vb6_Printer_SetCurrentX(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_CURRENTY:     vb6_Printer_SetCurrentY(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_COPIES:       vb6_Printer_SetCopies(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_PRINTQUALITY: vb6_Printer_SetPrintQuality(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_DRAWWIDTH:    vb6_Printer_DrawSetWidth(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_FORECOLOR:    vb6_Printer_DrawSetForeColor(vb6_ndLong(a)); return S_OK;
+        default:
+            return DISP_E_MEMBERNOTFOUND;
+        }
+    }
+    switch (id) {
+    case ND_PRINTER_PRINT: {
+        int owned = 0;
+        BSTR s = vb6_ndArgBstr(vb6_ndArg(pdp, 0), &owned);
+        vb6_Printer_Print(s);
+        if (owned && s) SysFreeString(s);
+        return S_OK;
+    }
+    case ND_PRINTER_ENDDOC:        vb6_Printer_EndDoc(); return S_OK;
+    case ND_PRINTER_NEWPAGE:       vb6_Printer_NewPage(); return S_OK;
+    case ND_PRINTER_WIDTH:         vb6_ndSetI4(out, vb6_Printer_Width()); return S_OK;
+    case ND_PRINTER_HEIGHT:        vb6_ndSetI4(out, vb6_Printer_Height()); return S_OK;
+    case ND_PRINTER_CURRENTX:      vb6_ndSetI4(out, vb6_Printer_CurrentX()); return S_OK;
+    case ND_PRINTER_CURRENTY:      vb6_ndSetI4(out, vb6_Printer_CurrentY()); return S_OK;
+    /* hDC 是句柄: 指针宽 (x64 VT_I8 / x86 VT_I4), 与静态折叠 `(void*)vb6_Printer_hDC()` 同宽 */
+    case ND_PRINTER_HDC:           vb6_ndSetPtr(out, vb6_Printer_hDC()); return S_OK;
+    case ND_PRINTER_DEVICENAME:    vb6_ndSetBstr(out, vb6_Printer_DeviceName()); return S_OK;
+    case ND_PRINTER_PORT:          vb6_ndSetBstr(out, vb6_Printer_Port()); return S_OK;
+    case ND_PRINTER_COPIES:        vb6_ndSetI4(out, vb6_Printer_Copies()); return S_OK;
+    case ND_PRINTER_PRINTQUALITY:  vb6_ndSetI4(out, vb6_Printer_PrintQuality()); return S_OK;
+    case ND_PRINTER_SCALEMODE:     vb6_ndSetI4(out, vb6_Printer_ScaleMode()); return S_OK;
+    case ND_PRINTER_DRAWWIDTH:     vb6_ndSetI4(out, vb6_Printer_DrawGetWidth()); return S_OK;
+    case ND_PRINTER_FORECOLOR:     vb6_ndSetI4(out, vb6_Printer_DrawGetForeColor()); return S_OK;
+    default:
+        return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+static vb6_NamedDisp g_printerDisp = {
+    NULL, 1, kPrinterDispNames,
+    (int)(sizeof(kPrinterDispNames) / sizeof(kPrinterDispNames[0])),
+    DISPID_UNKNOWN, printerDispInvoke
+};
+void* vb6_Printer_Dispatch(void) {
+    if (!g_printerDisp.lpVtbl) g_printerDisp.lpVtbl = &g_vb6NamedDispVtbl;
+    return (void*)&g_printerDisp;
+}
+
+/* ---- Forms collection ---- */
+#define ND_FORMS_COUNT 1
+#define ND_FORMS_ITEM  2
+
+static const wchar_t* const kFormsDispNames[] = { L"", L"Count", L"Item" };
+
+static HRESULT formsDispInvoke(void* self, DISPID id, WORD wFlags,
+                               DISPPARAMS* pdp, VARIANT* out) {
+    (void)self;
+    if (vb6_ndIsPut(wFlags)) return DISP_E_MEMBERNOTFOUND;
+    switch (id) {
+    case ND_FORMS_COUNT:
+        vb6_ndSetI4(out, vb6_Forms_Count());
+        return S_OK;
+    case ND_FORMS_ITEM: {
+        /* VB6 Forms 集合 0-based: Forms(0) / Forms.Item(0) 是首枚窗体 */
+        int32_t idx = vb6_ndLong(vb6_ndArg(pdp, 0));
+        vb6_ndSetHostObj(out, vb6_Forms_Item(idx));
+        return S_OK;
+    }
+    default:
+        return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+static vb6_NamedDisp g_formsDisp = {
+    NULL, 1, kFormsDispNames,
+    (int)(sizeof(kFormsDispNames) / sizeof(kFormsDispNames[0])),
+    ND_FORMS_ITEM, formsDispInvoke
+};
+void* vb6_Forms_Dispatch(void) {
+    if (!g_formsDisp.lpVtbl) g_formsDisp.lpVtbl = &g_vb6NamedDispVtbl;
+    return (void*)&g_formsDisp;
+}
+
+/* ---- Printers collection ---- */
+static const wchar_t* const kPrintersDispNames[] = { L"", L"Count", L"Item" };
+
+static HRESULT printersDispInvoke(void* self, DISPID id, WORD wFlags,
+                                  DISPPARAMS* pdp, VARIANT* out) {
+    (void)self;
+    if (vb6_ndIsPut(wFlags)) return DISP_E_MEMBERNOTFOUND;
+    switch (id) {
+    case ND_FORMS_COUNT:
+        vb6_ndSetI4(out, vb6_Printers_Count());
+        return S_OK;
+    case ND_FORMS_ITEM:
+        /* 集合尚未 EnumPrinters (Count=0); 元素按 Printer 单例交出 */
+        vb6_ndSetObj(out, vb6_Printer_Dispatch());
+        return S_OK;
+    default:
+        return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+static vb6_NamedDisp g_printersDisp = {
+    NULL, 1, kPrintersDispNames,
+    (int)(sizeof(kPrintersDispNames) / sizeof(kPrintersDispNames[0])),
+    ND_FORMS_ITEM, printersDispInvoke
+};
+void* vb6_Printers_Dispatch(void) {
+    if (!g_printersDisp.lpVtbl) g_printersDisp.lpVtbl = &g_vb6NamedDispVtbl;
+    return (void*)&g_printersDisp;
+}

@@ -8890,6 +8890,25 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         'vb6_Width = 510',
         'vb6_Width = 5000'
     )
+    # b992: VB.Global.Screen / .Printer / .Forms / .Printers late-bound objects
+    # (b990 returned Empty for these four; now real IDispatch singletons with
+    # x64 VT_I8 handle width and TypeName Screen/Printer/Forms/Printers).
+    $b992Expected = @(
+        "B992-SCREEN=Screen|True|True|True|True",
+        "B992-MOUSE=True|True",
+        "B992-PRINTER=Printer|True|True|True",
+        "B992-PCOPIES=3|3",
+        "B992-HDC=True",
+        "B992-PRINTERS=Printers|True",
+        "B992-FORMS=Forms|True|1",
+        "B992-ITEM=Form992|True|Form992",
+        "B992-DEFAULT=Form992",
+        "B992-VARIANT=Screen|True",
+        "B992-NAMES=Screen|Printer|Forms|Printers",
+        "B992-DONE"
+    )
+    Test-Vbp 'b992_vbglobal_objects' "$Tests\b992_vbglobal_objects\b992.vbp" $b992Expected
+    Test-Vbp 'b992_vbglobal_objects_x86' "$Tests\b992_vbglobal_objects\b992.vbp" $b992Expected -Arch "x86"
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204

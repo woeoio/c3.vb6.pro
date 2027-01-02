@@ -1049,6 +1049,15 @@ BSTR vb6_TypeName(vb6_VARIANT v) {
         return vb6_BSTR_FromStr(L"App");
     if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_Clipboard_Object())
         return vb6_BSTR_FromStr(L"Clipboard");
+    /* b992: VB.Global 的四枚晚绑定对象单例, TypeName 答对象类名 (与 App/Clipboard 同款) */
+    if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_Screen_Dispatch())
+        return vb6_BSTR_FromStr(L"Screen");
+    if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_Printer_Dispatch())
+        return vb6_BSTR_FromStr(L"Printer");
+    if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_Forms_Dispatch())
+        return vb6_BSTR_FromStr(L"Forms");
+    if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_Printers_Dispatch())
+        return vb6_BSTR_FromStr(L"Printers");
     /* Fix 112: 宿主对象 (窗体/控件 HWND, Controls 集合, Font) 返回 VB6 类型名 */
     if (v.vt == vb6_vtDispatch && v.pdispVal) {
         const wchar_t* hostName = vb6_Host_TypeNameOf(v.pdispVal);
