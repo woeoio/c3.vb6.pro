@@ -1,0 +1,9 @@
+Type=Exe
+Module=Mod1002; Mod1002.bas
+Object={BDC217C8-ED16-11CD-956C-0000C04E4C0A}#1.1#0; TABCTL32.OCX
+Startup="Sub Main"
+ExeName32="B1002Tabdlg.exe"
+Name="B1002Tabdlg"
+MajorVer=1
+MinorVer=0
+RevisionVer=0

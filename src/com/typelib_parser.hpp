@@ -332,6 +332,13 @@ public:
     void registerBuiltinMsdglTypelib();
     void dropCachedMsdglTypelib();
 
+    // b1002: TABCTL32.OCX (TabDlg 1.1) 内建兜底 + 自测开关用的剔除。
+    // SSTab 控件本体已由 RTL 原生实现 (vb6forms_sstab.c); 无 OCX 的机器上
+    // TabDlg.SSTab 类型、ISSTabCtl 签名 (含 OLE_HANDLE hWnd -> LongPtr)、
+    // 事件源 DSSTabCtlEvents 与 8 个枚举仍缺符号, 这里合成一份 TypeLibResult。
+    void registerBuiltinTabdlgTypelib();
+    void dropCachedTabdlgTypelib();
+
 private:
     Diagnostics& diag_;
 

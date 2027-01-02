@@ -536,6 +536,41 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
         }
     }
 
+    // 2.4c b1002: TABCTL32.OCX (TabDlg 1.1) 内建兜底。
+    // SSTab 控件本体已由 RTL 原生实现 (vb6forms_sstab.c); 但 VBP 的
+    // Object={BDC217C8-...}#1.1#0; TABCTL32.OCX 引用的类型库缺失/未注册时,
+    // TabDlg.SSTab / ISSTabCtl (含 OLE_HANDLE hWnd -> LongPtr) / DSSTabCtlEvents
+    // 与 8 个枚举仍会缺符号。有真库载入时不注入; 自测开关强制剔除真库做两腿对比。
+    {
+        static const bool skipTabdlgTlb = (std::getenv("C3_TEST_NO_TABCTL_TLB") != nullptr);
+        if (skipTabdlgTlb) typelibParser_->dropCachedTabdlgTypelib();
+        auto mentionsTabdlg = [](const std::string& s) {
+            std::string lo = s;
+            for (char& c : lo) {
+                if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+            }
+            return lo.find("tabctl32.ocx") != std::string::npos ||
+                   lo.find("tabdlg") != std::string::npos ||
+                   lo.find("bdc217c8-ed16-11cd-956c-0000c04e4c0a") != std::string::npos;
+        };
+        bool wantTabdlg = skipTabdlgTlb;
+        if (!wantTabdlg) {
+            for (const auto& ref : options.explicitTypelibRefs)
+                if (mentionsTabdlg(ref)) { wantTabdlg = true; break; }
+        }
+        if (!wantTabdlg) {
+            for (const auto& ref : options.typelibRefs)
+                if (mentionsTabdlg(ref)) { wantTabdlg = true; break; }
+        }
+        if (!wantTabdlg) {
+            for (const auto& kv : ocxCanonMap_)
+                if (mentionsTabdlg(kv.first)) { wantTabdlg = true; break; }
+        }
+        if (wantTabdlg && !typelibParser_->findCachedCoClass("SSTab")) {
+            typelibParser_->registerBuiltinTabdlgTypelib();
+        }
+    }
+
     // 2.5 Fix 160: ComLib= 免注册表收集
     // 只有 vbp 里 ComLib= 显式声明过的 DLL 进表 — 普通 Reference= / auto-typelib 加载的
     // typelib 一律不进。这是「未声明 ProgID 运行期零变化」的编译期半边: 表为空时
