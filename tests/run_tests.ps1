@@ -22626,7 +22626,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-MsdglTypelib }
     if (Enter-StaticShard) { Test-TabdlgTypelib }
     if (Enter-StaticShard) { Test-Mscomct2Typelib }
-if (Enter-StaticShard) { Test-Ms2Native }
+    if (Enter-StaticShard) { Test-Ms2Native }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }
