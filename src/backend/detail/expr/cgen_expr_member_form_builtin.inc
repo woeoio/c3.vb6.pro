@@ -726,6 +726,50 @@
             // File_PrintXP.frm:422/423 `Me.ScaleX(Printer.Width, Printer.ScaleMode, vbInches)`
             // —— 源量纲。同一族 (void* 上取字段 = C2224), 走具名读出口。
             if (memLower == "scalemode") { lastExpr_ = "vb6_Printer_ScaleMode()"; return; }
+            // b996: _Printer remaining read-only properties + Scale coordinate system
+            // + Font* / drawing / setup properties (previously fell through to
+            // `vb6_Printer_Object().<member>` = C2224).
+            if (memLower == "page") { lastExpr_ = "vb6_Printer_Page()"; return; }
+            if (memLower == "fontcount") { lastExpr_ = "vb6_Printer_FontCount()"; return; }
+            if (memLower == "fonts") { lastExpr_ = "vb6_Printer_Fonts"; return; }
+            if (memLower == "twipsperpixelx") { lastExpr_ = "vb6_Printer_TwipsPerPixelX()"; return; }
+            if (memLower == "twipsperpixely") { lastExpr_ = "vb6_Printer_TwipsPerPixelY()"; return; }
+            if (memLower == "drivername") { lastExpr_ = "vb6_Printer_DriverName()"; return; }
+            if (memLower == "fontname") { lastExpr_ = "vb6_Printer_FontName()"; return; }
+            if (memLower == "fontsize") { lastExpr_ = "vb6_Printer_FontSize()"; return; }
+            if (memLower == "fontbold") { lastExpr_ = "vb6_Printer_FontBold()"; return; }
+            if (memLower == "fontitalic") { lastExpr_ = "vb6_Printer_FontItalic()"; return; }
+            if (memLower == "fontstrikethru") { lastExpr_ = "vb6_Printer_FontStrikethru()"; return; }
+            if (memLower == "fontunderline") { lastExpr_ = "vb6_Printer_FontUnderline()"; return; }
+            if (memLower == "fonttransparent") { lastExpr_ = "vb6_Printer_FontTransparent()"; return; }
+            if (memLower == "font") { lastExpr_ = "vb6_Printer_FontObj()"; return; }
+            if (memLower == "scaleleft") { lastExpr_ = "vb6_Printer_ScaleLeft()"; return; }
+            if (memLower == "scaletop") { lastExpr_ = "vb6_Printer_ScaleTop()"; return; }
+            if (memLower == "scalewidth") { lastExpr_ = "vb6_Printer_ScaleWidth()"; return; }
+            if (memLower == "scaleheight") { lastExpr_ = "vb6_Printer_ScaleHeight()"; return; }
+            if (memLower == "drawstyle") { lastExpr_ = "vb6_Printer_DrawGetStyle()"; return; }
+            if (memLower == "fillstyle") { lastExpr_ = "vb6_Printer_DrawGetFillStyle()"; return; }
+            if (memLower == "fillcolor") { lastExpr_ = "vb6_Printer_DrawGetFillColor()"; return; }
+            if (memLower == "drawmode") { lastExpr_ = "vb6_Printer_DrawGetMode()"; return; }
+            if (memLower == "orientation") { lastExpr_ = "vb6_Printer_Orientation()"; return; }
+            if (memLower == "papersize") { lastExpr_ = "vb6_Printer_PaperSize()"; return; }
+            if (memLower == "zoom") { lastExpr_ = "vb6_Printer_Zoom()"; return; }
+            if (memLower == "paperbin") { lastExpr_ = "vb6_Printer_PaperBin()"; return; }
+            if (memLower == "colormode") { lastExpr_ = "vb6_Printer_ColorMode()"; return; }
+            if (memLower == "duplex") { lastExpr_ = "vb6_Printer_Duplex()"; return; }
+            if (memLower == "trackdefault") { lastExpr_ = "vb6_Printer_TrackDefault()"; return; }
+            if (memLower == "righttoleft") { lastExpr_ = "vb6_Printer_RightToLeft()"; return; }
+            // b996: Scale (x1,y1)-(x2,y2) / Scale reset — canvas DRAW path (own RTL
+            // entry vb6_Printer_Scale), same marker shape as PSet/Line/PaintPicture.
+            if (memLower == "scale") {
+                comObjExpr_ = "Printer";
+                comMemberName_ = node.memberName;
+                isComMarker_ = true;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                lastExpr_ = "Printer";
+                return;
+            }
             // b995: _Printer remaining optional members (static Printer.<member>).
             // Previously fell through to `vb6_Printer_Object().TextWidth(...)` (C2224).
             if (memLower == "killdoc") { lastExpr_ = "vb6_Printer_KillDoc"; return; }

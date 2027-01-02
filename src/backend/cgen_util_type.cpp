@@ -812,6 +812,24 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                     std::string memLower = ma.memberName;
                     std::transform(memLower.begin(), memLower.end(), memLower.begin(), ::tolower);
                     if (memLower == "hdc") return Vb6Type::LongPtr;
+                    // b996: _Printer remaining properties (types mirror the typelib).
+                    if (memLower == "devicename" || memLower == "port" || memLower == "drivername"
+                        || memLower == "fontname" || memLower == "fonts") return Vb6Type::String;
+                    if (memLower == "fontsize" || memLower == "scaleleft" || memLower == "scaletop"
+                        || memLower == "scalewidth" || memLower == "scaleheight"
+                        || memLower == "twipsperpixelx" || memLower == "twipsperpixely"
+                        || memLower == "scalex" || memLower == "scaley"
+                        || memLower == "textwidth" || memLower == "textheight") return Vb6Type::Single;
+                    if (memLower == "fontbold" || memLower == "fontitalic" || memLower == "fontstrikethru"
+                        || memLower == "fontunderline" || memLower == "fonttransparent"
+                        || memLower == "trackdefault" || memLower == "righttoleft") return Vb6Type::Boolean;
+                    // ScaleMode left unknown on purpose: pd_printer_data_props pins
+                    // its legacy emitted shape (vb6_ChkLong(vb6_Printer_ScaleMode())).
+                    if (memLower == "page" || memLower == "fontcount"
+                        || memLower == "drawstyle" || memLower == "fillstyle" || memLower == "drawmode"
+                        || memLower == "orientation" || memLower == "papersize"
+                        || memLower == "paperbin" || memLower == "colormode" || memLower == "duplex") return Vb6Type::Integer;
+                    if (memLower == "zoom" || memLower == "fillcolor") return Vb6Type::Long;
                 }
                 // Clipboard 对象成员返回档: GetText -> String, GetFormat -> Boolean,
                 // GetData -> Variant (句柄数值按 Variant 返回，同 VB6Mini 实测 TypeName=Long)。
@@ -1608,6 +1626,8 @@ std::string CCodeGen::builtinNoParamTableFormalCType(const std::string& callee, 
         {"vb6_Printer_TextHeight", {"BSTR"}},
         {"vb6_Printer_ScaleX", {"double", "int32_t", "int32_t"}},
         {"vb6_Printer_ScaleY", {"double", "int32_t", "int32_t"}},
+        // b996: Printer.Fonts(index) accepts Variant/numeric indices.
+        {"vb6_Printer_Fonts", {"int32_t"}},
         // b976 (AnimatedChart): `UserControl.Print (X)` (X As Long) —— RTL 原型
         // `void vb6_UserControl_Print(BSTR)`; 没这一行时数值实参裸递当 BSTR 指针 (X=0 ⇒ NULL)。
         {"vb6_UserControl_Print", {"BSTR"}},
@@ -2589,6 +2609,7 @@ std::string CCodeGen::getRuntimeParamCType(const std::string& funcName, size_t p
         {"vb6_UserControl_TextHeight",     {"BSTR"}},
         {"vb6_Printer_TextWidth",          {"BSTR"}},
         {"vb6_Printer_TextHeight",         {"BSTR"}},
+        {"vb6_Printer_Fonts",              {"int32_t"}},
         // 账 #196: 控件那一对（Form / PictureBox 的 .TextWidth/.TextHeight）同一条规矩 ——
         // 第一个实参是句柄(void*)，第二个必须是 BSTR；实参是 Variant 时缺这条就
         // 把 vb6_VARIANT 结构体裸传给 GetTextExtentPoint32W ⇒ 崩（Fix 113 记的那一味）。

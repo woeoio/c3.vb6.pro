@@ -762,6 +762,71 @@ double vb6_Printer_ScaleX(double x, int32_t fromScale, int32_t toScale);
 double vb6_Printer_ScaleY(double y, int32_t fromScale, int32_t toScale);
 void   vb6_Printer_PaintPictureAt(int argc, void** argv);
 
+// b996: _Printer remaining properties + Scale custom coordinate system. Read-only:
+// Page / FontCount / Fonts(index) / TwipsPerPixelX / TwipsPerPixelY / DriverName.
+// Read-write: FontName/FontSize/FontBold/FontItalic/FontStrikethru/FontUnderline/
+// FontTransparent/Font (StdFont object), ScaleLeft/ScaleTop/ScaleWidth/ScaleHeight/
+// ScaleMode, DrawStyle/FillStyle/FillColor/DrawMode, Orientation/PaperSize/Zoom/
+// PaperBin/ColorMode/Duplex/TrackDefault/RightToLeft. Scale method mirrors Form.Scale
+// (hasXY=0 resets to twips; hasXY=1 sets ScaleLeft/Top/Width/Height + ScaleMode=0).
+// All of them are also reachable through the late-bound Printer IDispatch dispatch.
+int32_t vb6_Printer_Page(void);
+int32_t vb6_Printer_FontCount(void);
+BSTR    vb6_Printer_Fonts(int32_t index);
+float   vb6_Printer_TwipsPerPixelX(void);
+float   vb6_Printer_TwipsPerPixelY(void);
+BSTR    vb6_Printer_DriverName(void);
+BSTR    vb6_Printer_FontName(void);
+void    vb6_Printer_SetFontName(BSTR name);
+float   vb6_Printer_FontSize(void);
+void    vb6_Printer_SetFontSize(double size);
+int32_t vb6_Printer_FontBold(void);
+void    vb6_Printer_SetFontBold(int32_t on);
+int32_t vb6_Printer_FontItalic(void);
+void    vb6_Printer_SetFontItalic(int32_t on);
+int32_t vb6_Printer_FontStrikethru(void);
+void    vb6_Printer_SetFontStrikethru(int32_t on);
+int32_t vb6_Printer_FontUnderline(void);
+void    vb6_Printer_SetFontUnderline(int32_t on);
+int32_t vb6_Printer_FontTransparent(void);
+void    vb6_Printer_SetFontTransparent(int32_t on);
+void*   vb6_Printer_FontObj(void);
+void    vb6_Printer_SetFontObj(void* font);
+void    vb6_Printer_SetScaleMode(int32_t mode);
+float   vb6_Printer_ScaleLeft(void);
+void    vb6_Printer_SetScaleLeft(double v);
+float   vb6_Printer_ScaleTop(void);
+void    vb6_Printer_SetScaleTop(double v);
+float   vb6_Printer_ScaleWidth(void);
+void    vb6_Printer_SetScaleWidth(double v);
+float   vb6_Printer_ScaleHeight(void);
+void    vb6_Printer_SetScaleHeight(double v);
+void    vb6_Printer_ApplyScale(int32_t hasXY, double x1, double y1, double x2, double y2);
+int32_t vb6_Printer_DrawGetStyle(void);
+void    vb6_Printer_DrawSetStyle(int32_t v);
+int32_t vb6_Printer_DrawGetFillStyle(void);
+void    vb6_Printer_DrawSetFillStyle(int32_t v);
+int32_t vb6_Printer_DrawGetFillColor(void);
+void    vb6_Printer_DrawSetFillColor(int32_t v);
+int32_t vb6_Printer_DrawGetMode(void);
+void    vb6_Printer_DrawSetMode(int32_t v);
+int32_t vb6_Printer_Orientation(void);
+void    vb6_Printer_SetOrientation(int32_t v);
+int32_t vb6_Printer_PaperSize(void);
+void    vb6_Printer_SetPaperSize(int32_t v);
+int32_t vb6_Printer_Zoom(void);
+void    vb6_Printer_SetZoom(int32_t v);
+int32_t vb6_Printer_PaperBin(void);
+void    vb6_Printer_SetPaperBin(int32_t v);
+int32_t vb6_Printer_ColorMode(void);
+void    vb6_Printer_SetColorMode(int32_t v);
+int32_t vb6_Printer_Duplex(void);
+void    vb6_Printer_SetDuplex(int32_t v);
+int32_t vb6_Printer_TrackDefault(void);
+void    vb6_Printer_SetTrackDefault(int32_t v);
+int32_t vb6_Printer_RightToLeft(void);
+void    vb6_Printer_SetRightToLeft(int32_t v);
+
 // P18-C: Forms 集合
 int32_t vb6_Forms_Count(void);
 void*  vb6_Forms_Item(int32_t index);  // 0-based

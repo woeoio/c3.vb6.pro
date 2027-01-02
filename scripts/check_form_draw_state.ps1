@@ -347,7 +347,7 @@ $wantPairs = @(
     @('pset',   'FORM'),    @('pset',   'PRINTER'),
     @('circle', 'FORM'),    @('circle', 'PRINTER'),
     @('point',  'FORM'),    @('point',  'PRINTER'),
-    @('scale',  'FORM'))
+    @('scale',  'FORM'),    @('scale',  'PRINTER'))
 if (Test-Path -LiteralPath $canvasTable) {
     $mTbl = [regex]::Match($tableText, 'kCanvasVerbRows\[\] = \{[\s\S]*?\};')
     if (-not $mTbl.Success) {

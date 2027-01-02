@@ -26,6 +26,12 @@
 #      (PSet/Line/Circle/Point/Cls), raw Set x = Screen/Printer/Printers returning
 #      IDispatch singletons, Printers.Count/Item/_NewEnum via EnumPrintersW with
 #      per-index Printer objects; fixture b994.
+#   R10 b995 _Printer optional members (KillDoc/PaintPicture/ScaleX/ScaleY/
+#      TextWidth/TextHeight) static + late-bound; fixture b995.
+#   R11 b996 _Printer remaining read-only properties (Page/FontCount/Fonts/
+#      TwipsPerPixelX/Y/DriverName) + Scale custom coordinate system (Scale method,
+#      ScaleLeft/Top/Width/Height, ScaleMode read/write) + Font*/drawing/setup props,
+#      static Printer.<member> and late-bound IDispatch; fixture b996.
 #
 # Usage: powershell -File scripts\check_vb_olb.ps1   (PASS = exit 0)
 
@@ -69,6 +75,13 @@ $axC = Read-Text 'src\rtl\core\vb6forms\vb6forms_axcontainer.c'
 $rt = Read-Text 'tests\run_tests.ps1'
 $comBindInc = Read-Text 'src\backend\detail\expr\cgen_expr_call_com_bind.inc'
 $fixupInc = Read-Text 'src\backend\detail\expr\cgen_expr_call_builtin_fixup.inc'
+$canvasH = Read-Text 'src\common\canvas_drawing.hpp'
+$callStmtCpp = Read-Text 'src\backend\stmt\cgen_call.cpp'
+$assignSpecialInc = Read-Text 'src\backend\detail\stmt\cgen_assign_stmt_special.inc'
+$setletCpp = Read-Text 'src\backend\stmt\cgen_setlet.cpp'
+$classFallbackInc = Read-Text 'src\backend\detail\expr\cgen_expr_member_class_fallback.inc'
+$withmInc = Read-Text 'src\backend\detail\expr\cgen_expr_call_callee_withm.inc'
+$drawC = Read-Text 'src\rtl\core\vb6forms\vb6forms_draw.c'
 
 # ---- R1: member authority ----
 $wantMembers = @('load','unload','app','screen','clipboard','printer','printers',
@@ -243,9 +256,86 @@ if (-not $rt.Contains('b995_printer_optional\b995.vbp')) { $bad += 'R10 fixture 
 if (-not $rt.Contains('b995_printer_optional_shape')) { $bad += 'R10 Shape995 codegen-note not registered in tests/run_tests.ps1' }
 if (-not $rt.Contains('B995-KD=True|True')) { $bad += 'R10 B995 expected output missing in tests/run_tests.ps1' }
 
+# ---- R11: b996 _Printer remaining properties + Scale coordinate system ----
+foreach ($d in @(
+    'int32_t vb6_Printer_Page(void);',
+    'int32_t vb6_Printer_FontCount(void);',
+    'BSTR    vb6_Printer_Fonts(int32_t index);',
+    'float   vb6_Printer_TwipsPerPixelX(void);',
+    'float   vb6_Printer_TwipsPerPixelY(void);',
+    'BSTR    vb6_Printer_DriverName(void);',
+    'void    vb6_Printer_SetScaleMode(int32_t mode);',
+    'void    vb6_Printer_ApplyScale(int32_t hasXY, double x1, double y1, double x2, double y2);',
+    'void*   vb6_Printer_FontObj(void);',
+    'int32_t vb6_Printer_DrawGetStyle(void);',
+    'int32_t vb6_Printer_Orientation(void);',
+    'int32_t vb6_Printer_TrackDefault(void);')) {
+    if (-not $rtlBuiltinH.Contains($d)) { $bad += ('R11 vb6rtl_builtin.h declaration missing: ' + $d) }
+}
+foreach ($d in @(
+    'static int32_t vb6_Printer_PaperTwips(int vert)',
+    'int32_t vb6_Printer_Page(void) { return g_printerPage; }',
+    'void vb6_Printer_SetScaleMode(int32_t mode) {',
+    'void vb6_Printer_ApplyScale(int32_t hasXY, double x1, double y1, double x2, double y2) {',
+    'float vb6_Printer_TwipsPerPixelX(void) { return (float)vb6_Printer_TwipsPerPixel(0); }',
+    'int32_t vb6_Printer_FontCount(void)',
+    'BSTR vb6_Printer_Fonts(int32_t index) {',
+    'BSTR vb6_Printer_DriverName(void) { return vb6_PrinterDriverAt(-1); }',
+    'void* vb6_Printer_FontObj(void) { return (void*)vb6_Printer_FontState(); }',
+    'static HFONT vb6_Printer_FontHFont(HDC dc)',
+    'int32_t vb6_Printer_Orientation(void) { return g_printerOrientation; }')) {
+    if (-not $rtlSystem.Contains($d)) { $bad += ('R11 vb6rtl_system.c implementation missing: ' + $d) }
+}
+foreach ($d in @('int32_t vb6_Printer_DrawGetStyle(void)','void vb6_Printer_DrawSetFillStyle(int32_t v)','int32_t vb6_Printer_DrawGetMode(void)')) {
+    if (-not $drawC.Contains($d)) { $bad += ('R11 vb6forms_draw.c draw-state getter/setter missing: ' + $d) }
+}
+foreach ($n in @('L"Page"','L"FontCount"','L"Fonts"','L"TwipsPerPixelX"','L"TwipsPerPixelY"',
+    'L"DriverName"','L"FontName"','L"FontSize"','L"FontBold"','L"FontItalic"','L"FontStrikethru"',
+    'L"FontUnderline"','L"FontTransparent"','L"ScaleLeft"','L"ScaleTop"','L"ScaleWidth"',
+    'L"ScaleHeight"','L"DrawStyle"','L"FillStyle"','L"FillColor"','L"DrawMode"','L"Orientation"',
+    'L"PaperSize"','L"Zoom"','L"PaperBin"','L"ColorMode"','L"Duplex"','L"TrackDefault"',
+    'L"Font"','L"RightToLeft"','L"Scale"')) {
+    if (-not $rtlSystem.Contains($n)) { $bad += ('R11 Printer dispatch name missing: ' + $n) }
+}
+foreach ($c in @('case ND_PRINTER_PAGE:','case ND_PRINTER_FONTCOUNT:','case ND_PRINTER_FONTS:',
+    'case ND_PRINTER_TWIPSPX:','case ND_PRINTER_DRIVERNAME:','case ND_PRINTER_FONTNAME:',
+    'case ND_PRINTER_FONTBOLD:','case ND_PRINTER_SCALELEFT:','case ND_PRINTER_SCALEMODE:',
+    'case ND_PRINTER_DRAWSTYLE:','case ND_PRINTER_ORIENTATION:','case ND_PRINTER_FONT:',
+    'case ND_PRINTER_SCALE_M:')) {
+    if (-not $rtlSystem.Contains($c)) { $bad += ('R11 Printer dispatch Invoke arm missing: ' + $c) }
+}
+if (-not $rtlSystem.Contains('static void vb6_ndSetBool(VARIANT* out, int v)')) { $bad += 'R11 Printer BOOL properties must return VT_BOOL' }
+if (-not $formInc.Contains('if (memLower == "page") { lastExpr_ = "vb6_Printer_Page()"; return; }')) { $bad += 'R11 static Printer.Page mapping missing' }
+if (-not $formInc.Contains('if (memLower == "fontcount") { lastExpr_ = "vb6_Printer_FontCount()"; return; }')) { $bad += 'R11 static Printer.FontCount mapping missing' }
+if (-not $formInc.Contains('if (memLower == "fonts") { lastExpr_ = "vb6_Printer_Fonts"; return; }')) { $bad += 'R11 static Printer.Fonts mapping missing' }
+if (-not $formInc.Contains('if (memLower == "drivername") { lastExpr_ = "vb6_Printer_DriverName()"; return; }')) { $bad += 'R11 static Printer.DriverName mapping missing' }
+if (-not $formInc.Contains('if (memLower == "twipsperpixelx") { lastExpr_ = "vb6_Printer_TwipsPerPixelX()"; return; }')) { $bad += 'R11 static Printer.TwipsPerPixelX mapping missing' }
+if (-not $formInc.Contains('if (memLower == "font") { lastExpr_ = "vb6_Printer_FontObj()"; return; }')) { $bad += 'R11 static Printer.Font mapping missing' }
+if (-not $formInc.Contains('if (memLower == "scaleleft") { lastExpr_ = "vb6_Printer_ScaleLeft()"; return; }')) { $bad += 'R11 static Printer.ScaleLeft mapping missing' }
+if (-not $formInc.Contains('if (memLower == "scale") {')) { $bad += 'R11 static Printer.Scale marker branch missing' }
+if (-not $formInc.Contains('if (memLower == "orientation") { lastExpr_ = "vb6_Printer_Orientation()"; return; }')) { $bad += 'R11 static Printer.Orientation mapping missing' }
+if (-not $assignSpecialInc.Contains('if (memName == "scaleleft") { c_.emitLine("vb6_Printer_SetScaleLeft((double)(" + lastExpr_ + "));"); return; }')) { $bad += 'R11 AssignmentStmt Printer.ScaleLeft write missing' }
+if (-not $assignSpecialInc.Contains('if (memName == "fontname") { std::string v = wrapToBSTR(lastExpr_, *node.value); c_.emitLine("vb6_Printer_SetFontName(" + v + ");"); return; }')) { $bad += 'R11 AssignmentStmt Printer.FontName write missing' }
+if (-not $setletCpp.Contains('if (memName == "scaleleft") { c_.emitLine("vb6_Printer_SetScaleLeft((double)(" + lastExpr_ + "));"); return; }')) { $bad += 'R11 LetStmt Printer.ScaleLeft write missing' }
+if (-not $setletCpp.Contains('if (memName == "fontname") { std::string v = wrapToBSTR(lastExpr_, *node.value); c_.emitLine("vb6_Printer_SetFontName(" + v + ");"); return; }')) { $bad += 'R11 LetStmt Printer.FontName write missing' }
+if (-not $setletCpp.Contains('if (memName == "orientation") { c_.emitLine("vb6_Printer_SetOrientation((int32_t)(" + lastExpr_ + "));"); return; }')) { $bad += 'R11 LetStmt Printer.Orientation write missing' }
+if (-not $canvasH.Contains('{"scale",  CR_CANVAS_PRINTER, CANVAS_OWNER_DRAW,   "vb6_Printer_ApplyScale"},')) { $bad += 'R11 canvas table Printer scale row missing' }
+if (-not $withmInc.Contains('call = cvDrawFn + "(" + hx + ", "')) { $bad += 'R11 withm Printer.Scale receiver-less call missing' }
+if (-not $callStmtCpp.Contains('if (comObjExpr_ == "Printer" && Symbol::toLower(comMemberName_) == "scale") {')) { $bad += 'R11 no-paren Printer.Scale statement handler missing' }
+if (-not $classFallbackInc.Contains('obj == "vb6_Printer_FontObj()"')) { $bad += 'R11 Printer.Font member chain special-case missing' }
+if (-not $classFallbackInc.Contains('((vb6_ComIface_Font*)vb6_Printer_FontObj())->')) { $bad += 'R11 Printer.Font member chain field access missing' }
+if (-not $utilType.Contains('{"vb6_Printer_Fonts", {"int32_t"}}')) { $bad += 'R11 cgen_util_type Printer.Fonts arg kind missing' }
+foreach ($f in @('tests\b996_printer_props\b996.vbp','tests\b996_printer_props\Mod996.bas','tests\b996_printer_props\Shape996.bas')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { $bad += ('R11 fixture missing: ' + $f) }
+}
+if (-not $rt.Contains('b996_printer_props\b996.vbp')) { $bad += 'R11 fixture vbp not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('b996_printer_props_shape')) { $bad += 'R11 Shape996 codegen-note not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('B996-PAGE=True|True|True|True')) { $bad += 'R11 B996 expected output missing in tests/run_tests.ps1' }
+if (-not $rt.Contains('B996-DONE')) { $bad += 'R11 B996-DONE expected output missing in tests/run_tests.ps1' }
+
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum, R9 remaining boundaries, R10 Printer optional members)"
+Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum, R9 remaining boundaries, R10 Printer optional members, R11 Printer remaining properties + Scale)"
 exit 0

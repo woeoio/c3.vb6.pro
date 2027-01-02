@@ -1476,6 +1476,21 @@ static int g_printerCurrentX = 0;
 static int g_printerCurrentY = 0;
 static DOCINFOW g_docInfo = {0};
 static int g_printerStarted = 0;
+/* b996: _Printer coordinate system + page counter + property state. */
+static int32_t g_printerPage = 1;
+static int32_t g_printerScaleMode = 1;   /* vbTwips (VB6 default) */
+static double  g_printerScaleLeft = 0.0, g_printerScaleTop = 0.0;
+static double  g_printerScaleWidth = 0.0, g_printerScaleHeight = 0.0;
+static int32_t g_printerOrientation = 1;
+static int32_t g_printerPaperSize = 9;
+static int32_t g_printerZoom = 0;
+static int32_t g_printerPaperBin = 0;
+static int32_t g_printerColorMode = 1;
+static int32_t g_printerDuplex = 0;
+static int32_t g_printerTrackDefault = -1;  /* True */
+static int32_t g_printerRightToLeft = 0;
+/* FontTransparent is a Printer flag (not on StdFont): stored separately. */
+static int32_t g_printerFontTransparent = -1;
 
 static void vb6_Printer_EnsureDC(void) {
     if (!g_printerDC) {
@@ -1490,16 +1505,22 @@ static void vb6_Printer_EnsureDC(void) {
         g_printerStarted = 1;
         g_printerCurrentX = 0;
         g_printerCurrentY = 0;
+        g_printerPage = 1;
     }
 }
 
+static HFONT vb6_Printer_FontHFont(HDC dc);
 void vb6_Printer_Print(BSTR text) {
     vb6_Printer_EnsureDC();
     if (!g_printerDC) return;
+    HFONT hf = vb6_Printer_FontHFont(g_printerDC);
+    HGDIOBJ hOld = hf ? SelectObject(g_printerDC, hf) : NULL;
     TextOutW(g_printerDC, g_printerCurrentX, g_printerCurrentY, text, SysStringLen(text));
     SIZE sz;
     GetTextExtentPoint32W(g_printerDC, text, SysStringLen(text), &sz);
     g_printerCurrentY += sz.cy;
+    if (hOld) SelectObject(g_printerDC, hOld);
+    if (hf) DeleteObject(hf);
 }
 
 void vb6_Printer_EndDoc(void) {
@@ -1509,6 +1530,7 @@ void vb6_Printer_EndDoc(void) {
         g_printerStarted = 0;
     }
     if (g_printerDC) { DeleteDC(g_printerDC); g_printerDC = NULL; }
+    g_printerPage = 1;
 }
 
 void vb6_Printer_NewPage(void) {
@@ -1517,6 +1539,7 @@ void vb6_Printer_NewPage(void) {
         StartPage(g_printerDC);
         g_printerCurrentX = 0;
         g_printerCurrentY = 0;
+        g_printerPage++;
     }
 }
 
@@ -1700,9 +1723,10 @@ void vb6_Printer_SetCopies(int32_t copies) { g_printerCopies = copies; }
 int32_t vb6_Printer_PrintQuality(void) { return g_printerPrintQuality; }
 void vb6_Printer_SetPrintQuality(int32_t quality) { g_printerPrintQuality = quality; }
 
-// File_PrintXP.frm:422/423 的源量纲参数。Width/Height 一律按 twips 答 (P20-44),
-// 与 VB6 默认 ScaleMode = 1 (vbTwips) 同口径; 全语料没有写入点, 故只答常量。
-int32_t vb6_Printer_ScaleMode(void) { return 1; }
+// File_PrintXP.frm:422/423 的源量纲参数。Default ScaleMode = 1 (vbTwips); b996
+// adds the stored state + setter so Printer.ScaleMode is read/write (static and
+// late-bound) alongside the Scale custom coordinate system.
+int32_t vb6_Printer_ScaleMode(void) { return g_printerScaleMode; }
 
 // b995: _Printer optional members (KillDoc / TextWidth / TextHeight / ScaleX /
 // ScaleY / PaintPicture). Static Printer.<member> and the late-bound Invoke arm
@@ -1719,6 +1743,7 @@ void vb6_Printer_KillDoc(void) {
     if (g_printerDC) { DeleteDC(g_printerDC); g_printerDC = NULL; }
     g_printerCurrentX = 0;
     g_printerCurrentY = 0;
+    g_printerPage = 1;
 }
 
 // TextWidth/TextHeight: measure the string with the printer DC's current font and
@@ -1733,10 +1758,14 @@ static int vb6_Printer_MeasureText(BSTR text, int wantWidth) {
         if (!dc) return 0;
         ownDc = 1;
     }
+    HFONT hf = vb6_Printer_FontHFont(dc);
+    HGDIOBJ hOld = hf ? SelectObject(dc, hf) : NULL;
     SIZE sz = { 0, 0 };
     GetTextExtentPoint32W(dc, text, SysStringLen(text), &sz);
     int dpi = GetDeviceCaps(dc, wantWidth ? LOGPIXELSX : LOGPIXELSY);
     if (dpi <= 0) dpi = 96;
+    if (hOld) SelectObject(dc, hOld);
+    if (hf) DeleteObject(hf);
     if (ownDc) DeleteDC(dc);
     return wantWidth ? (int)MulDiv(sz.cx, 1440, dpi) : (int)MulDiv(sz.cy, 1440, dpi);
 }
@@ -1810,6 +1839,279 @@ void vb6_Printer_PaintPictureAt(int argc, void** argv) {
     for (int i = 0; i < 9 && i < argc; i++) a[i] = (const VARIANT*)argv[i];
     vb6_Printer_PaintPictureV(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]);
 }
+
+// ============================================================
+// b996: _Printer remaining properties + Scale custom coordinate system
+// ============================================================
+static int32_t vb6_Printer_PaperTwips(int vert) {
+    int owned = 0;
+    HDC dc = g_printerDC;
+    if (!dc) {
+        dc = CreateDCW(L"WINSPOOL", NULL, NULL, NULL);
+        if (dc) owned = 1;
+    }
+    if (!dc) return 0;
+    int px = GetDeviceCaps(dc, vert ? PHYSICALHEIGHT : PHYSICALWIDTH);
+    int dpi = GetDeviceCaps(dc, vert ? LOGPIXELSY : LOGPIXELSX);
+    if (owned) DeleteDC(dc);
+    return dpi > 0 ? (int32_t)((int64_t)px * 1440 / dpi) : px;
+}
+
+int32_t vb6_Printer_Page(void) { return g_printerPage; }
+
+static void vb6_Printer_EnterUserScale(void) {
+    if (g_printerScaleMode == 0) return;
+    g_printerScaleLeft = 0.0;
+    g_printerScaleTop = 0.0;
+    g_printerScaleWidth = (double)vb6_Printer_PaperTwips(0);
+    g_printerScaleHeight = (double)vb6_Printer_PaperTwips(1);
+    g_printerScaleMode = 0;
+}
+
+void vb6_Printer_SetScaleMode(int32_t mode) {
+    if (mode < 0 || mode > 7) return;
+    if (mode == 0) {
+        vb6_Printer_EnterUserScale();
+        return;
+    }
+    g_printerScaleMode = mode;
+    g_printerScaleLeft = 0.0;
+    g_printerScaleTop = 0.0;
+    g_printerScaleWidth = 0.0;
+    g_printerScaleHeight = 0.0;
+}
+
+float vb6_Printer_ScaleLeft(void) {
+    return (float)(g_printerScaleMode == 0 ? g_printerScaleLeft : 0.0);
+}
+float vb6_Printer_ScaleTop(void) {
+    return (float)(g_printerScaleMode == 0 ? g_printerScaleTop : 0.0);
+}
+float vb6_Printer_ScaleWidth(void) {
+    if (g_printerScaleMode == 0) return (float)g_printerScaleWidth;
+    int32_t w = vb6_Printer_PaperTwips(0);
+    return (float)(w ? vb6_ScaleUnitX((double)w, 1, g_printerScaleMode) : 0.0);
+}
+float vb6_Printer_ScaleHeight(void) {
+    if (g_printerScaleMode == 0) return (float)g_printerScaleHeight;
+    int32_t h = vb6_Printer_PaperTwips(1);
+    return (float)(h ? vb6_ScaleUnitY((double)h, 1, g_printerScaleMode) : 0.0);
+}
+void vb6_Printer_SetScaleLeft(double v) { vb6_Printer_EnterUserScale(); g_printerScaleLeft = v; }
+void vb6_Printer_SetScaleTop(double v) { vb6_Printer_EnterUserScale(); g_printerScaleTop = v; }
+void vb6_Printer_SetScaleWidth(double v) { vb6_Printer_EnterUserScale(); g_printerScaleWidth = v; }
+void vb6_Printer_SetScaleHeight(double v) { vb6_Printer_EnterUserScale(); g_printerScaleHeight = v; }
+
+void vb6_Printer_ApplyScale(int32_t hasXY, double x1, double y1, double x2, double y2) {
+    if (!hasXY) {
+        g_printerScaleMode = 1;
+        g_printerScaleLeft = 0.0;
+        g_printerScaleTop = 0.0;
+        g_printerScaleWidth = 0.0;
+        g_printerScaleHeight = 0.0;
+        return;
+    }
+    g_printerScaleLeft = x1;
+    g_printerScaleTop = y1;
+    g_printerScaleWidth = x2 - x1;
+    g_printerScaleHeight = y2 - y1;
+    g_printerScaleMode = 0;
+}
+
+/* Read-only TwipsPerPixelX/Y: derived from the printer DC DPI (96 fallback). */
+static double vb6_Printer_TwipsPerPixel(int vert) {
+    int owned = 0;
+    HDC dc = g_printerDC;
+    if (!dc) {
+        dc = CreateDCW(L"WINSPOOL", NULL, NULL, NULL);
+        if (dc) owned = 1;
+    }
+    int dpi = dc ? GetDeviceCaps(dc, vert ? LOGPIXELSY : LOGPIXELSX) : 0;
+    if (owned) DeleteDC(dc);
+    if (dpi <= 0) dpi = 96;
+    return 1440.0 / (double)dpi;
+}
+float vb6_Printer_TwipsPerPixelX(void) { return (float)vb6_Printer_TwipsPerPixel(0); }
+float vb6_Printer_TwipsPerPixelY(void) { return (float)vb6_Printer_TwipsPerPixel(1); }
+
+/* Read-only FontCount / Fonts(index): enumerate printer font families once. */
+#define VB6_MAX_PRINTER_FONTS 512
+static BSTR g_printerFontNames[VB6_MAX_PRINTER_FONTS];
+static int32_t g_printerFontNameCount = -1;
+static int CALLBACK vb6_PrinterFontEnumProc(const LOGFONTW* lf, const TEXTMETRICW* tm,
+                                            DWORD type, LPARAM lp) {
+    (void)tm; (void)type; (void)lp;
+    if (!lf || !lf->lfFaceName[0]) return 1;
+    if (lf->lfFaceName[0] == L'@') return 1;
+    for (int32_t i = 0; i < g_printerFontNameCount; i++) {
+        if (g_printerFontNames[i] && _wcsicmp(g_printerFontNames[i], lf->lfFaceName) == 0) return 1;
+    }
+    if (g_printerFontNameCount < VB6_MAX_PRINTER_FONTS) {
+        g_printerFontNames[g_printerFontNameCount++] = SysAllocString(lf->lfFaceName);
+    }
+    return 1;
+}
+static void vb6_PrinterFontsEnsure(void) {
+    if (g_printerFontNameCount >= 0) return;
+    g_printerFontNameCount = 0;
+    HDC dc = g_printerDC;
+    int owned = 0;
+    if (!dc) {
+        dc = CreateDCW(L"WINSPOOL", NULL, NULL, NULL);
+        if (dc) owned = 1;
+    }
+    if (!dc) return;
+    LOGFONTW lf;
+    memset(&lf, 0, sizeof(lf));
+    lf.lfCharSet = DEFAULT_CHARSET;
+    EnumFontFamiliesExW(dc, &lf, vb6_PrinterFontEnumProc, 0, 0);
+    if (owned) DeleteDC(dc);
+}
+int32_t vb6_Printer_FontCount(void) { vb6_PrinterFontsEnsure(); return g_printerFontNameCount; }
+BSTR vb6_Printer_Fonts(int32_t index) {
+    vb6_PrinterFontsEnsure();
+    if (index < 0 || index >= g_printerFontNameCount) return SysAllocString(L"");
+    return SysAllocString(g_printerFontNames[index] ? g_printerFontNames[index] : L"");
+}
+
+/* Read-only DriverName: from the cached EnumPrintersW DRIVER_INFO_2 table. */
+static BSTR vb6_PrinterDriverAt(int32_t index) {
+    if (index < 0) {
+        BSTR def = vb6_PrinterDefaultName();
+        BSTR res = NULL;
+        if (def) {
+            vb6_PrinterListEnsure();
+            for (int32_t i = 0; i < g_printerListCount; i++) {
+                if (g_printerList[i].device && _wcsicmp(g_printerList[i].device, def) == 0) {
+                    res = SysAllocString(g_printerList[i].driver ? g_printerList[i].driver : L"");
+                    break;
+                }
+            }
+            SysFreeString(def);
+        }
+        return res ? res : SysAllocString(L"");
+    }
+    vb6_PrinterListEnsure();
+    if (index >= 0 && index < g_printerListCount)
+        return SysAllocString(g_printerList[index].driver ? g_printerList[index].driver : L"");
+    return SysAllocString(L"");
+}
+BSTR vb6_Printer_DriverName(void) { return vb6_PrinterDriverAt(-1); }
+
+/* Printer.Font: a real StdFont pseudo-object shared with the Font* scalar shortcuts. */
+extern void* vb6_UC_NewFont(void);
+extern void  vb6_UC_FontAssign(void* dst, void* src);
+extern int32_t vb6_UC_IsFont(const void* p);
+extern vb6_ComIface_Font* vb6_uc_fontOf(void* p);
+
+static vb6_ComIface_Font* g_printerFont = NULL;
+static vb6_ComIface_Font* vb6_Printer_FontState(void) {
+    if (!g_printerFont) g_printerFont = (vb6_ComIface_Font*)vb6_UC_NewFont();
+    return g_printerFont;
+}
+void* vb6_Printer_FontObj(void) { return (void*)vb6_Printer_FontState(); }
+void vb6_Printer_SetFontObj(void* font) {
+    if (!font || !vb6_UC_IsFont(font)) return;
+    vb6_ComIface_Font* dst = vb6_Printer_FontState();
+    if (dst) vb6_UC_FontAssign(dst, font);
+}
+BSTR vb6_Printer_FontName(void) {
+    vb6_ComIface_Font* f = vb6_Printer_FontState();
+    return SysAllocString(f && f->Name ? f->Name : L"");
+}
+void vb6_Printer_SetFontName(BSTR name) {
+    vb6_ComIface_Font* f = vb6_Printer_FontState();
+    if (!f || !name) return;
+    BSTR cp = SysAllocString(name);
+    if (f->Name) SysFreeString(f->Name);
+    f->Name = cp;
+}
+float vb6_Printer_FontSize(void) {
+    vb6_ComIface_Font* f = vb6_Printer_FontState();
+    return f ? (float)f->Size : 0.0f;
+}
+void vb6_Printer_SetFontSize(double size) {
+    vb6_ComIface_Font* f = vb6_Printer_FontState();
+    if (f) f->Size = (float)size;
+}
+static void vb6_Printer_SetFontFlag(int which, int32_t on) {
+    vb6_ComIface_Font* f = vb6_Printer_FontState();
+    if (!f) return;
+    int16_t v = on ? 1 : 0;
+    switch (which) {
+    case 0: f->Bold = v; f->Weight = v ? 700 : 400; break;
+    case 1: f->Italic = v; break;
+    case 2: f->Strikethrough = v; break;
+    case 3: f->Underline = v; break;
+    default: break;
+    }
+}
+int32_t vb6_Printer_FontBold(void) {
+    vb6_ComIface_Font* f = vb6_Printer_FontState(); return f && f->Bold ? -1 : 0;
+}
+void vb6_Printer_SetFontBold(int32_t on) { vb6_Printer_SetFontFlag(0, on); }
+int32_t vb6_Printer_FontItalic(void) {
+    vb6_ComIface_Font* f = vb6_Printer_FontState(); return f && f->Italic ? -1 : 0;
+}
+void vb6_Printer_SetFontItalic(int32_t on) { vb6_Printer_SetFontFlag(1, on); }
+int32_t vb6_Printer_FontStrikethru(void) {
+    vb6_ComIface_Font* f = vb6_Printer_FontState(); return f && f->Strikethrough ? -1 : 0;
+}
+void vb6_Printer_SetFontStrikethru(int32_t on) { vb6_Printer_SetFontFlag(2, on); }
+int32_t vb6_Printer_FontUnderline(void) {
+    vb6_ComIface_Font* f = vb6_Printer_FontState(); return f && f->Underline ? -1 : 0;
+}
+void vb6_Printer_SetFontUnderline(int32_t on) { vb6_Printer_SetFontFlag(3, on); }
+int32_t vb6_Printer_FontTransparent(void) { return g_printerFontTransparent; }
+void vb6_Printer_SetFontTransparent(int32_t on) { g_printerFontTransparent = on ? -1 : 0; }
+
+/* HFONT derived from Printer.Font state; NULL until a Font property is touched
+   (keeps the pre-b996 default DC font path untouched for existing callers). */
+static HFONT vb6_Printer_FontHFont(HDC dc) {
+    vb6_ComIface_Font* f = g_printerFont;
+    if (!f) return NULL;
+    int dpiY = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
+    if (dpiY <= 0) dpiY = 96;
+    LOGFONTW lf;
+    memset(&lf, 0, sizeof(lf));
+    lf.lfHeight = -(int)(f->Size * (double)dpiY / 72.0 + 0.5);
+    lf.lfWeight = f->Bold ? 700 : (f->Weight ? f->Weight : 400);
+    lf.lfItalic = f->Italic ? 1 : 0;
+    lf.lfUnderline = f->Underline ? 1 : 0;
+    lf.lfStrikeOut = f->Strikethrough ? 1 : 0;
+    lf.lfCharSet = (BYTE)(f->Charset ? f->Charset : DEFAULT_CHARSET);
+    wcsncpy(lf.lfFaceName, f->Name ? f->Name : L"MS Sans Serif", LF_FACESIZE - 1);
+    return CreateFontIndirectW(&lf);
+}
+
+/* Drawing state properties (DrawStyle/FillStyle/FillColor/DrawMode) -> vb6forms_draw.c */
+int32_t vb6_Printer_DrawGetStyle(void);
+void    vb6_Printer_DrawSetStyle(int32_t v);
+int32_t vb6_Printer_DrawGetFillStyle(void);
+void    vb6_Printer_DrawSetFillStyle(int32_t v);
+int32_t vb6_Printer_DrawGetFillColor(void);
+void    vb6_Printer_DrawSetFillColor(int32_t v);
+int32_t vb6_Printer_DrawGetMode(void);
+void    vb6_Printer_DrawSetMode(int32_t v);
+
+/* Printer setup properties (stored state). */
+int32_t vb6_Printer_Orientation(void) { return g_printerOrientation; }
+void vb6_Printer_SetOrientation(int32_t v) { if (v) g_printerOrientation = v; }
+int32_t vb6_Printer_PaperSize(void) { return g_printerPaperSize; }
+void vb6_Printer_SetPaperSize(int32_t v) { if (v) g_printerPaperSize = v; }
+int32_t vb6_Printer_Zoom(void) { return g_printerZoom; }
+void vb6_Printer_SetZoom(int32_t v) { g_printerZoom = v; }
+int32_t vb6_Printer_PaperBin(void) { return g_printerPaperBin; }
+void vb6_Printer_SetPaperBin(int32_t v) { g_printerPaperBin = v; }
+int32_t vb6_Printer_ColorMode(void) { return g_printerColorMode; }
+void vb6_Printer_SetColorMode(int32_t v) { if (v) g_printerColorMode = v; }
+int32_t vb6_Printer_Duplex(void) { return g_printerDuplex; }
+void vb6_Printer_SetDuplex(int32_t v) { g_printerDuplex = v; }
+int32_t vb6_Printer_TrackDefault(void) { return g_printerTrackDefault; }
+void vb6_Printer_SetTrackDefault(int32_t v) { g_printerTrackDefault = v ? -1 : 0; }
+int32_t vb6_Printer_RightToLeft(void) { return g_printerRightToLeft; }
+void vb6_Printer_SetRightToLeft(int32_t v) { g_printerRightToLeft = v ? -1 : 0; }
+
 
 // ============================================================
 // P18-C: Forms 集合
@@ -2042,6 +2344,9 @@ static void vb6_ndSetI4(VARIANT* out, int32_t v) {
 static void vb6_ndSetR4(VARIANT* out, double v) {
     if (out) { out->vt = VT_R4; out->fltVal = (float)v; }
 }
+static void vb6_ndSetBool(VARIANT* out, int v) {
+    if (out) { out->vt = VT_BOOL; out->boolVal = v ? VARIANT_TRUE : VARIANT_FALSE; }
+}
 static void vb6_ndSetPtr(VARIANT* out, void* p) {
     if (!out) return;
 #if defined(_WIN64) || defined(__x86_64__)
@@ -2170,13 +2475,52 @@ void* vb6_Screen_Dispatch(void) {
 #define ND_PRINTER_SCALEY      24
 #define ND_PRINTER_TEXTW       25
 #define ND_PRINTER_TEXTH       26
+/* b996: remaining _Printer properties + Scale custom coordinate system */
+#define ND_PRINTER_PAGE        27
+#define ND_PRINTER_FONTCOUNT   28
+#define ND_PRINTER_FONTS       29
+#define ND_PRINTER_TWIPSPX     30
+#define ND_PRINTER_TWIPSPY     31
+#define ND_PRINTER_DRIVERNAME  32
+#define ND_PRINTER_FONTNAME    33
+#define ND_PRINTER_FONTSIZE    34
+#define ND_PRINTER_FONTBOLD    35
+#define ND_PRINTER_FONTITALIC  36
+#define ND_PRINTER_FONTSTRIKE  37
+#define ND_PRINTER_FONTUNDER   38
+#define ND_PRINTER_FONTTRANS   39
+#define ND_PRINTER_SCALELEFT   40
+#define ND_PRINTER_SCALETOP    41
+#define ND_PRINTER_SCALEWIDTH  42
+#define ND_PRINTER_SCALEHEIGHT 43
+#define ND_PRINTER_DRAWSTYLE   44
+#define ND_PRINTER_FILLSTYLE   45
+#define ND_PRINTER_FILLCOLOR   46
+#define ND_PRINTER_DRAWMODE    47
+#define ND_PRINTER_ORIENTATION 48
+#define ND_PRINTER_PAPERSIZE   49
+#define ND_PRINTER_ZOOM        50
+#define ND_PRINTER_PAPERBIN    51
+#define ND_PRINTER_COLORMODE   52
+#define ND_PRINTER_DUPLEX      53
+#define ND_PRINTER_TRACKDEFAULT 54
+#define ND_PRINTER_FONT        55
+#define ND_PRINTER_RIGHTTOLEFT 56
+#define ND_PRINTER_SCALE_M     57
 
 static const wchar_t* const kPrinterDispNames[] = {
     L"", L"Print", L"EndDoc", L"NewPage", L"Width", L"Height",
     L"CurrentX", L"CurrentY", L"hDC", L"DeviceName", L"Port",
     L"Copies", L"PrintQuality", L"ScaleMode", L"DrawWidth", L"ForeColor",
     L"PSet", L"Line", L"Circle", L"Point", L"Cls",
-    L"KillDoc", L"PaintPicture", L"ScaleX", L"ScaleY", L"TextWidth", L"TextHeight"
+    L"KillDoc", L"PaintPicture", L"ScaleX", L"ScaleY", L"TextWidth", L"TextHeight",
+    L"Page", L"FontCount", L"Fonts", L"TwipsPerPixelX", L"TwipsPerPixelY",
+    L"DriverName", L"FontName", L"FontSize", L"FontBold", L"FontItalic",
+    L"FontStrikethru", L"FontUnderline", L"FontTransparent",
+    L"ScaleLeft", L"ScaleTop", L"ScaleWidth", L"ScaleHeight",
+    L"DrawStyle", L"FillStyle", L"FillColor", L"DrawMode",
+    L"Orientation", L"PaperSize", L"Zoom", L"PaperBin", L"ColorMode",
+    L"Duplex", L"TrackDefault", L"Font", L"RightToLeft", L"Scale"
 };
 
 static HRESULT printerDispInvoke(void* self, DISPID id, WORD wFlags,
@@ -2192,6 +2536,39 @@ static HRESULT printerDispInvoke(void* self, DISPID id, WORD wFlags,
         case ND_PRINTER_PRINTQUALITY: vb6_Printer_SetPrintQuality(vb6_ndLong(a)); return S_OK;
         case ND_PRINTER_DRAWWIDTH:    vb6_Printer_DrawSetWidth(vb6_ndLong(a)); return S_OK;
         case ND_PRINTER_FORECOLOR:    vb6_Printer_DrawSetForeColor(vb6_ndLong(a)); return S_OK;
+        /* b996: remaining read/write properties (Scale coordinate system, font,
+           drawing state, printer setup). */
+        case ND_PRINTER_SCALEMODE:    vb6_Printer_SetScaleMode(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_SCALELEFT:    vb6_Printer_SetScaleLeft(vb6_ndDouble(a)); return S_OK;
+        case ND_PRINTER_SCALETOP:     vb6_Printer_SetScaleTop(vb6_ndDouble(a)); return S_OK;
+        case ND_PRINTER_SCALEWIDTH:   vb6_Printer_SetScaleWidth(vb6_ndDouble(a)); return S_OK;
+        case ND_PRINTER_SCALEHEIGHT:  vb6_Printer_SetScaleHeight(vb6_ndDouble(a)); return S_OK;
+        case ND_PRINTER_DRAWSTYLE:    vb6_Printer_DrawSetStyle(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_FILLSTYLE:    vb6_Printer_DrawSetFillStyle(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_FILLCOLOR:    vb6_Printer_DrawSetFillColor(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_DRAWMODE:     vb6_Printer_DrawSetMode(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_ORIENTATION:  vb6_Printer_SetOrientation(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_PAPERSIZE:    vb6_Printer_SetPaperSize(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_ZOOM:         vb6_Printer_SetZoom(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_PAPERBIN:     vb6_Printer_SetPaperBin(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_COLORMODE:    vb6_Printer_SetColorMode(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_DUPLEX:       vb6_Printer_SetDuplex(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_TRACKDEFAULT: vb6_Printer_SetTrackDefault(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_RIGHTTOLEFT:  vb6_Printer_SetRightToLeft(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_FONTNAME: {
+            int owned = 0;
+            BSTR s = vb6_ndArgBstr(a, &owned);
+            vb6_Printer_SetFontName(s);
+            if (owned && s) SysFreeString(s);
+            return S_OK;
+        }
+        case ND_PRINTER_FONTSIZE:     vb6_Printer_SetFontSize(vb6_ndDouble(a)); return S_OK;
+        case ND_PRINTER_FONTBOLD:     vb6_Printer_SetFontBold(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_FONTITALIC:   vb6_Printer_SetFontItalic(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_FONTSTRIKE:   vb6_Printer_SetFontStrikethru(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_FONTUNDER:    vb6_Printer_SetFontUnderline(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_FONTTRANS:    vb6_Printer_SetFontTransparent(vb6_ndLong(a)); return S_OK;
+        case ND_PRINTER_FONT:         vb6_Printer_SetFontObj(vb6_ndObj(a)); return S_OK;
         default:
             return DISP_E_MEMBERNOTFOUND;
         }
@@ -2326,6 +2703,61 @@ static HRESULT printerDispInvoke(void* self, DISPID id, WORD wFlags,
         double r = vb6_Printer_TextHeight(s);
         if (owned && s) SysFreeString(s);
         vb6_ndSetR4(out, r);
+        return S_OK;
+    }
+    /* b996: remaining _Printer read-only + read/write properties and Scale method. */
+    case ND_PRINTER_PAGE:          vb6_ndSetI4(out, vb6_Printer_Page()); return S_OK;
+    case ND_PRINTER_FONTCOUNT:     vb6_ndSetI4(out, vb6_Printer_FontCount()); return S_OK;
+    case ND_PRINTER_FONTS:         vb6_ndSetBstr(out, vb6_Printer_Fonts(vb6_ndLong(vb6_ndArg(pdp, 0)))); return S_OK;
+    case ND_PRINTER_TWIPSPX:       vb6_ndSetR4(out, vb6_Printer_TwipsPerPixelX()); return S_OK;
+    case ND_PRINTER_TWIPSPY:       vb6_ndSetR4(out, vb6_Printer_TwipsPerPixelY()); return S_OK;
+    case ND_PRINTER_DRIVERNAME:    vb6_ndSetBstr(out, vb6_PrinterDriverAt(pidx)); return S_OK;
+    case ND_PRINTER_FONTNAME:      vb6_ndSetBstr(out, vb6_Printer_FontName()); return S_OK;
+    case ND_PRINTER_FONTSIZE:      vb6_ndSetR4(out, vb6_Printer_FontSize()); return S_OK;
+    case ND_PRINTER_FONTBOLD:      vb6_ndSetBool(out, vb6_Printer_FontBold()); return S_OK;
+    case ND_PRINTER_FONTITALIC:    vb6_ndSetBool(out, vb6_Printer_FontItalic()); return S_OK;
+    case ND_PRINTER_FONTSTRIKE:    vb6_ndSetBool(out, vb6_Printer_FontStrikethru()); return S_OK;
+    case ND_PRINTER_FONTUNDER:     vb6_ndSetBool(out, vb6_Printer_FontUnderline()); return S_OK;
+    case ND_PRINTER_FONTTRANS:     vb6_ndSetBool(out, vb6_Printer_FontTransparent()); return S_OK;
+    case ND_PRINTER_SCALELEFT:     vb6_ndSetR4(out, vb6_Printer_ScaleLeft()); return S_OK;
+    case ND_PRINTER_SCALETOP:      vb6_ndSetR4(out, vb6_Printer_ScaleTop()); return S_OK;
+    case ND_PRINTER_SCALEWIDTH:    vb6_ndSetR4(out, vb6_Printer_ScaleWidth()); return S_OK;
+    case ND_PRINTER_SCALEHEIGHT:   vb6_ndSetR4(out, vb6_Printer_ScaleHeight()); return S_OK;
+    case ND_PRINTER_DRAWSTYLE:     vb6_ndSetI4(out, vb6_Printer_DrawGetStyle()); return S_OK;
+    case ND_PRINTER_FILLSTYLE:     vb6_ndSetI4(out, vb6_Printer_DrawGetFillStyle()); return S_OK;
+    case ND_PRINTER_FILLCOLOR:     vb6_ndSetI4(out, vb6_Printer_DrawGetFillColor()); return S_OK;
+    case ND_PRINTER_DRAWMODE:      vb6_ndSetI4(out, vb6_Printer_DrawGetMode()); return S_OK;
+    case ND_PRINTER_ORIENTATION:   vb6_ndSetI4(out, vb6_Printer_Orientation()); return S_OK;
+    case ND_PRINTER_PAPERSIZE:     vb6_ndSetI4(out, vb6_Printer_PaperSize()); return S_OK;
+    case ND_PRINTER_ZOOM:          vb6_ndSetI4(out, vb6_Printer_Zoom()); return S_OK;
+    case ND_PRINTER_PAPERBIN:      vb6_ndSetI4(out, vb6_Printer_PaperBin()); return S_OK;
+    case ND_PRINTER_COLORMODE:     vb6_ndSetI4(out, vb6_Printer_ColorMode()); return S_OK;
+    case ND_PRINTER_DUPLEX:        vb6_ndSetI4(out, vb6_Printer_Duplex()); return S_OK;
+    case ND_PRINTER_TRACKDEFAULT:  vb6_ndSetBool(out, vb6_Printer_TrackDefault()); return S_OK;
+    case ND_PRINTER_FONT:          vb6_ndSetObj(out, vb6_Printer_FontObj()); return S_OK;
+    case ND_PRINTER_RIGHTTOLEFT:   vb6_ndSetBool(out, vb6_Printer_RightToLeft()); return S_OK;
+    case ND_PRINTER_SCALE_M: {
+        /* 0 args => reset to twips; 4 args => (x1,y1)-(x2,y2) (C3 parser flatten);
+           5 args => typelib IDispatch form (Flags, X1, Y1, X2, Y2). */
+        UINT n = pdp ? pdp->cArgs : 0;
+        if (n >= 5) {
+            int32_t flags = vb6_ndLong(vb6_ndArg(pdp, 0));
+            if (flags) {
+                vb6_Printer_ApplyScale(1, vb6_ndDouble(vb6_ndArg(pdp, 1)),
+                                  vb6_ndDouble(vb6_ndArg(pdp, 2)),
+                                  vb6_ndDouble(vb6_ndArg(pdp, 3)),
+                                  vb6_ndDouble(vb6_ndArg(pdp, 4)));
+            } else {
+                vb6_Printer_ApplyScale(0, 0, 0, 0, 0);
+            }
+        } else if (n >= 4) {
+            vb6_Printer_ApplyScale(1, vb6_ndDouble(vb6_ndArg(pdp, 0)),
+                              vb6_ndDouble(vb6_ndArg(pdp, 1)),
+                              vb6_ndDouble(vb6_ndArg(pdp, 2)),
+                              vb6_ndDouble(vb6_ndArg(pdp, 3)));
+        } else {
+            vb6_Printer_ApplyScale(0, 0, 0, 0, 0);
+        }
         return S_OK;
     }
     default:

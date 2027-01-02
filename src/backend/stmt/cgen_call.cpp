@@ -1,4 +1,5 @@
 #include "backend/cgen.hpp"
+#include "common/canvas_drawing.hpp"  // b996: Printer.Scale reset asks the canvas table
 #include "common/reserved_stmt_keyword.hpp"  // 账 §56.50: 保留语句关键字顶不掉 (与语义层同一处权威)
 #include <algorithm>
 #include <cctype>
@@ -725,6 +726,16 @@ void CCodeGen::visit(CallStmt& node) {
         // COM调用检测 (P6.2): isComMarker_标志
         if (isComMarker_) {
             isComMarker_ = false;
+            // b996: no-paren `Printer.Scale` statement resets the custom coordinate system.
+            // Entry name comes from the canvas table (S9: no entry names outside it).
+            if (comObjExpr_ == "Printer" && Symbol::toLower(comMemberName_) == "scale") {
+                comObjExpr_.clear();
+                comMemberName_.clear();
+                const char* prnScaleFn = canvasDrawEntry("scale", CR_CANVAS_PRINTER);
+                if (prnScaleFn && *prnScaleFn)
+                    c_.emitLine(std::string(prnScaleFn) + "(0, 0, 0, 0, 0);  /* Printer.Scale (reset) */");
+                return;
+            }
             // P20-39: ImageList 原生复刻 —— **无实参**的 `ImageList1.ListImages.Clear`
             // 走不到 visit(IndexOrCallExpr&), 是在这条语句路径上收尾的。这里必须同样拦一道,
             // 否则掉回 vb6_ComCall(vb6_ComGetObjectProp(...), L"Clear", NULL, 0) 的假 IDispatch。

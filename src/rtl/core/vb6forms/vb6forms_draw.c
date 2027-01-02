@@ -652,6 +652,11 @@ void* vb6_Printer_hDC(void);   /* vb6rtl_system.c */
 static int32_t g_prnDrawX = 0, g_prnDrawY = 0;
 static int32_t g_prnDrawFg = -1;   /* -1 = 未设 ⇒ 黑 */
 static int32_t g_prnDrawWidth = 1;
+/* b996: _Printer drawing-state properties (DrawStyle/FillStyle/FillColor/DrawMode). */
+static int32_t g_prnDrawStyle = 0;   /* vbSolid */
+static int32_t g_prnFillStyle = 1;   /* vbFSTransparent */
+static int32_t g_prnFillColor = 0;
+static int32_t g_prnDrawMode = 13;   /* vbCopyPen */
 
 void vb6_Printer_PSet(int32_t step, int32_t hasXY, double x, double y,
                       int32_t hasColor, int32_t color) {
@@ -753,3 +758,11 @@ int32_t vb6_Printer_DrawGetForeColor(void) { return g_prnDrawFg; }
 void vb6_Printer_DrawSetForeColor(int32_t c) { g_prnDrawFg = c; }
 int32_t vb6_Printer_DrawGetWidth(void) { return g_prnDrawWidth; }
 void vb6_Printer_DrawSetWidth(int32_t w) { g_prnDrawWidth = w < 1 ? 1 : w; }
+int32_t vb6_Printer_DrawGetStyle(void) { return g_prnDrawStyle; }
+void vb6_Printer_DrawSetStyle(int32_t v) { g_prnDrawStyle = v; }
+int32_t vb6_Printer_DrawGetFillStyle(void) { return g_prnFillStyle; }
+void vb6_Printer_DrawSetFillStyle(int32_t v) { g_prnFillStyle = v; }
+int32_t vb6_Printer_DrawGetFillColor(void) { return g_prnFillColor; }
+void vb6_Printer_DrawSetFillColor(int32_t v) { g_prnFillColor = v; }
+int32_t vb6_Printer_DrawGetMode(void) { return g_prnDrawMode; }
+void vb6_Printer_DrawSetMode(int32_t v) { g_prnDrawMode = v; }

@@ -96,6 +96,32 @@ void CCodeGen::visit(LetStmt& node) {
                 // C2224: Printer.Copies / .PrintQuality 数据属性写入 (同 assign 那一格)。
                 if (memName == "copies") { c_.emitLine("vb6_Printer_SetCopies((int32_t)(" + lastExpr_ + "));"); return; }
                 if (memName == "printquality") { c_.emitLine("vb6_Printer_SetPrintQuality((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "scalemode") { c_.emitLine("vb6_Printer_SetScaleMode((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "scaleleft") { c_.emitLine("vb6_Printer_SetScaleLeft((double)(" + lastExpr_ + "));"); return; }
+                if (memName == "scaletop") { c_.emitLine("vb6_Printer_SetScaleTop((double)(" + lastExpr_ + "));"); return; }
+                if (memName == "scalewidth") { c_.emitLine("vb6_Printer_SetScaleWidth((double)(" + lastExpr_ + "));"); return; }
+                if (memName == "scaleheight") { c_.emitLine("vb6_Printer_SetScaleHeight((double)(" + lastExpr_ + "));"); return; }
+                if (memName == "drawwidth") { c_.emitLine("vb6_Printer_DrawSetWidth((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "forecolor") { c_.emitLine("vb6_Printer_DrawSetForeColor((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "drawstyle") { c_.emitLine("vb6_Printer_DrawSetStyle((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "fillstyle") { c_.emitLine("vb6_Printer_DrawSetFillStyle((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "fillcolor") { c_.emitLine("vb6_Printer_DrawSetFillColor((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "drawmode") { c_.emitLine("vb6_Printer_DrawSetMode((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "fontname") { std::string v = wrapToBSTR(lastExpr_, *node.value); c_.emitLine("vb6_Printer_SetFontName(" + v + ");"); return; }
+                if (memName == "fontsize") { c_.emitLine("vb6_Printer_SetFontSize((double)(" + lastExpr_ + "));"); return; }
+                if (memName == "fontbold") { c_.emitLine("vb6_Printer_SetFontBold((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "fontitalic") { c_.emitLine("vb6_Printer_SetFontItalic((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "fontstrikethru") { c_.emitLine("vb6_Printer_SetFontStrikethru((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "fontunderline") { c_.emitLine("vb6_Printer_SetFontUnderline((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "fonttransparent") { c_.emitLine("vb6_Printer_SetFontTransparent((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "orientation") { c_.emitLine("vb6_Printer_SetOrientation((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "papersize") { c_.emitLine("vb6_Printer_SetPaperSize((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "zoom") { c_.emitLine("vb6_Printer_SetZoom((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "paperbin") { c_.emitLine("vb6_Printer_SetPaperBin((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "colormode") { c_.emitLine("vb6_Printer_SetColorMode((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "duplex") { c_.emitLine("vb6_Printer_SetDuplex((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "trackdefault") { c_.emitLine("vb6_Printer_SetTrackDefault((int32_t)(" + lastExpr_ + "));"); return; }
+                if (memName == "righttoleft") { c_.emitLine("vb6_Printer_SetRightToLeft((int32_t)(" + lastExpr_ + "));"); return; }
             }
             // Fix 161f: Screen.MousePointer 全局写入 (CWaitCursor 等类里用;
             // 早先落进类成员 fallback → me->Screen.MousePointer = ... → C2039)。

@@ -532,6 +532,10 @@
                 isEarlyBoundCom_ = false;
                 earlyBoundSym_ = nullptr;
                 lastExpr_ = obj;
+            } else if (obj == "vb6_Printer_FontObj()") {
+                // b996: `Printer.Font.<member>` — the StdFont pseudo-object is a
+                // vb6_ComIface_Font* (field read/write); use pointer member access.
+                lastExpr_ = "((vb6_ComIface_Font*)vb6_Printer_FontObj())->" + cIdent(node.memberName);
             } else if (receiverCallReturnsObject291(obj)) {
                 // 账 §11.291/§11.29x: 接收者是一枚**返回对象的调用** —— 工程类 / UC 的
                 // `vb6_<模块>_prop_get_<名>(...)` 返回 void*，成员在上面不可能有 C 结构。

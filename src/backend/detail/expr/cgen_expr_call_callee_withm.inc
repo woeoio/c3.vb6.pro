@@ -1176,8 +1176,13 @@
                     hx = "1";
                     sx1 = a[0]; sy1 = a[1]; sx2 = a[2]; sy2 = a[3];
                 }
-                call = cvDrawFn + "((void*)" + obj + ", " + hx + ", "
-                     + sx1 + ", " + sy1 + ", " + sx2 + ", " + sy2 + ")";
+                if (looksLikePrinter) {
+                    call = cvDrawFn + "(" + hx + ", "
+                         + sx1 + ", " + sy1 + ", " + sx2 + ", " + sy2 + ")";
+                } else {
+                    call = cvDrawFn + "((void*)" + obj + ", " + hx + ", "
+                         + sx1 + ", " + sy1 + ", " + sx2 + ", " + sy2 + ")";
+                }
             } else { // circle
                 // Circle (x,y),r [,color] [,start] [,end] [,aspect] / Circle Step(x,y),r
                 // ⚠ 下面那个 hasStart 是「起始角给没给」，与 Line 分支里的 hasStart（起点给没给）

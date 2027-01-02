@@ -89,7 +89,7 @@ foreach ($r in $rows) {
 }
 $dups = 0
 foreach ($kk in $keys.Keys) { if ($keys[$kk] -gt 1) { $dups++ } }
-Want 'R2 row count' $rows.Count 36 '那张表现有 36 行 (10 通用 + FormatDateTime + 账 #433 §B207 补的 10 枚日期形参 + 账 #305 第三百三十刀补的 Clipboard_SetText + 2026-11-08 补的 UserControl.TextWidth/TextHeight + App.StartLogging/LogEvent + b976 补的 UserControl.Print + b989 补的 vb6_Width + b995 补的 Printer.TextWidth/TextHeight/ScaleX/ScaleY); 加了人就来这里把计数与台账一起改 (减人更要改)'
+Want 'R2 row count' $rows.Count 37 '那张表现有 37 行 (10 通用 + FormatDateTime + 账 #433 §B207 补的 10 枚日期形参 + 账 #305 第三百三十刀补的 Clipboard_SetText + 2026-11-08 补的 UserControl.TextWidth/TextHeight + App.StartLogging/LogEvent + b976 补的 UserControl.Print + b989 补的 vb6_Width + b995 补的 Printer.TextWidth/TextHeight/ScaleX/ScaleY + b996 补的 Printer.Fonts); 加了人就来这里把计数与台账一起改 (减人更要改)'
 Want 'R2 Clipboard_SetText row as shipped' (C '{"vb6_Clipboard_SetText", {"BSTR", "int32_t"}}' $B176) 1 '这一行必须是 BSTR,int32_t: RTL 原型是 void vb6_Clipboard_SetText(BSTR text, int32_t format); 撤掉 = GUISample 的 Clipboard.SetText 实参又裸交 vb6_VARIANT (cl C2440)'
 Want 'R2 duplicate keys' $dups 0 '同一枚 callee 登记两行 = 后一行没人读，前一行骗人'
 Want 'R2 vb6_ prefix' $badPrefix 0 '键是发码里的 callee 名，裸名当键永远答不出'

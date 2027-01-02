@@ -31,6 +31,20 @@
         }
     }
 
+    // b996: Set Printer.Font = <StdFont> — copy the StdFont fields into the Printer's
+    // shared font object (PutRef arm of _Printer.Font; the late-bound arm lives in
+    // printerDispInvoke ND_PRINTER_FONT).
+    if (node.target->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& maPrnF = static_cast<MemberAccessExpr&>(*node.target);
+        if (maPrnF.object && maPrnF.object->kind == ASTNodeKind::IdentifierExpr
+            && Symbol::toLower(static_cast<IdentifierExpr&>(*maPrnF.object).name) == "printer"
+            && Symbol::toLower(maPrnF.memberName) == "font") {
+            emitSetObjectRhs(node.value);
+            c_.emitLine("vb6_Printer_SetFontObj((void*)(" + lastExpr_ + "));  /* Set Printer.Font */");
+            return;
+        }
+    }
+
     // Set <跨模块窗体名> = New <窗体名> —— 窗体默认实例是 C3 的全局单例
     // (vb6_form_hwnd_<F>() 访问器, 非左值)。VB6 语义里 `Set F = New F` 让 F 指向
     // 新实例; C3 的默认实例模型下等价于继续用单例 (先到先建), 不支持重绑。
