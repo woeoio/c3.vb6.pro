@@ -571,6 +571,40 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
         }
     }
 
+    // 2.4d b1003: MSCOMCT2.OCX (MSComCtl2 2.0) 内建兜底。
+    // 对应 Animation / UpDown / MonthView / DTPicker / FlatScrollBar 五个控件;
+    // VBP 的 Object={86CF1D34-...}#2.0#0; MSCOMCT2.OCX 引用的类型库缺失时,
+    // 各控件的类型/接口 hWnd(OLE_HANDLE->LongPtr)/事件源与 17 个枚举仍会缺符号。
+    {
+        static const bool skipMscomct2Tlb = (std::getenv("C3_TEST_NO_MSCOMCT2_TLB") != nullptr);
+        if (skipMscomct2Tlb) typelibParser_->dropCachedMscomct2Typelib();
+        auto mentionsMscomct2 = [](const std::string& s) {
+            std::string lo = s;
+            for (char& c : lo) {
+                if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+            }
+            return lo.find("mscomct2.ocx") != std::string::npos ||
+                   lo.find("mscomctl2") != std::string::npos ||
+                   lo.find("86cf1d34-0c5f-11d2-a9fc-0000f8754da1") != std::string::npos;
+        };
+        bool wantMscomct2 = skipMscomct2Tlb;
+        if (!wantMscomct2) {
+            for (const auto& ref : options.explicitTypelibRefs)
+                if (mentionsMscomct2(ref)) { wantMscomct2 = true; break; }
+        }
+        if (!wantMscomct2) {
+            for (const auto& ref : options.typelibRefs)
+                if (mentionsMscomct2(ref)) { wantMscomct2 = true; break; }
+        }
+        if (!wantMscomct2) {
+            for (const auto& kv : ocxCanonMap_)
+                if (mentionsMscomct2(kv.first)) { wantMscomct2 = true; break; }
+        }
+        if (wantMscomct2 && !typelibParser_->findCachedCoClass("DTPicker")) {
+            typelibParser_->registerBuiltinMscomct2Typelib();
+        }
+    }
+
     // 2.5 Fix 160: ComLib= 免注册表收集
     // 只有 vbp 里 ComLib= 显式声明过的 DLL 进表 — 普通 Reference= / auto-typelib 加载的
     // typelib 一律不进。这是「未声明 ProgID 运行期零变化」的编译期半边: 表为空时

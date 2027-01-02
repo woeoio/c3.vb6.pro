@@ -339,6 +339,13 @@ public:
     void registerBuiltinTabdlgTypelib();
     void dropCachedTabdlgTypelib();
 
+    // b1003: MSCOMCT2.OCX (MSComCtl2 2.0) 内建兜底 + 自测开关用的剔除。
+    // 对应 Animation / UpDown / MonthView / DTPicker / FlatScrollBar 五个控件
+    // (UpDown/MonthView/DTPicker 已有原生 RTL; Animation/FlatScrollBar 目前仍走 OCX 宿主,
+    // 但类型库面先对齐)。hWnd 为 OLE_HANDLE -> LongPtr(8 槽), 共 17 枚举/132 成员。
+    void registerBuiltinMscomct2Typelib();
+    void dropCachedMscomct2Typelib();
+
 private:
     Diagnostics& diag_;
 
