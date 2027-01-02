@@ -20,6 +20,8 @@
 #   R6 fixture + harness registration.
 #   R7 b992 VB.Global late-bound Screen/Printer/Forms/Printers IDispatch singletons
 #      (handles x64 VT_I8; TypeName Screen/Printer/Forms/Printers; fixture b992).
+#   R8 b993 Forms/Printers _NewEnum: DISPID -4 handled by named dispatch, IEnumVARIANT
+#      results (Forms = wrapped host objects, Printers = Printer singleton); fixture b993.
 #
 # Usage: powershell -File scripts\check_vb_olb.ps1   (PASS = exit 0)
 
@@ -166,9 +168,24 @@ foreach ($f in @('tests\b992_vbglobal_objects\b992.vbp','tests\b992_vbglobal_obj
 }
 if (-not $rt.Contains('b992_vbglobal_objects\b992.vbp')) { $bad += 'R7 fixture vbp not registered in tests/run_tests.ps1' }
 
+# ---- R8: b993 Forms / Printers _NewEnum (IEnumVARIANT, DISPID -4) ----
+if (-not $rtlSystem.Contains('vb6_NamedDispNewEnumFn')) { $bad += 'R8 named-dispatch _NewEnum callback type missing' }
+if (-not $rtlSystem.Contains('_wcsicmp(rgszNames[i], L"_NewEnum") == 0')) { $bad += 'R8 GetIDsOfNames does not map _NewEnum to DISPID -4' }
+if (-not $rtlSystem.Contains('dispIdMember == (DISPID)-4 && o->newEnum')) { $bad += 'R8 Invoke does not dispatch DISPID -4 to newEnum' }
+if (-not $rtlSystem.Contains('ND_FORMS_ITEM, formsDispInvoke, formsNewEnum')) { $bad += 'R8 Forms dispatch does not wire formsNewEnum' }
+if (-not $rtlSystem.Contains('ND_FORMS_ITEM, printersDispInvoke, printersNewEnum')) { $bad += 'R8 Printers dispatch does not wire printersNewEnum' }
+if (-not $rtlSystem.Contains('IID_IEnumVARIANT')) { $bad += 'R8 collection enumerator does not implement IID_IEnumVARIANT' }
+if (-not $rtlSystem.Contains('vb6_CollEnumNew(VB6_CE_FORMS, vb6_Forms_Count())')) { $bad += 'R8 Forms _NewEnum does not snapshot Forms count' }
+if (-not $rtlSystem.Contains('vb6_CollEnumNew(VB6_CE_PRINTERS, vb6_Printers_Count())')) { $bad += 'R8 Printers _NewEnum does not snapshot Printers count' }
+foreach ($f in @('tests\b993_coll_newenum\b993.vbp','tests\b993_coll_newenum\Mod993.bas','tests\b993_coll_newenum\Form993.frm')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { $bad += ('R8 fixture missing: ' + $f) }
+}
+if (-not $rt.Contains('b993_coll_newenum\b993.vbp')) { $bad += 'R8 fixture vbp not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('B993-FE=1|Form993:Form993;')) { $bad += 'R8 B993 expected output missing in tests/run_tests.ps1' }
+
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture)"
+Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum)"
 exit 0

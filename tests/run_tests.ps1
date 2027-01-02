@@ -8909,6 +8909,18 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-Vbp 'b992_vbglobal_objects' "$Tests\b992_vbglobal_objects\b992.vbp" $b992Expected
     Test-Vbp 'b992_vbglobal_objects_x86' "$Tests\b992_vbglobal_objects\b992.vbp" $b992Expected -Arch "x86"
+    # b993: _NewEnum on the VB.Global late-bound Forms / Printers collections
+    # (For Each f In g.Forms calls Forms IDispatch _NewEnum at DISPID -4 and yields
+    # wrapped host form objects; Printers honours Count; static Forms still works).
+    $b993Expected = @(
+        "B993-FE=1|Form993:Form993;",
+        "B993-FE2=1",
+        "B993-PE=0|0",
+        "B993-STATIC=1",
+        "B993-DONE"
+    )
+    Test-Vbp 'b993_coll_newenum' "$Tests\b993_coll_newenum\b993.vbp" $b993Expected
+    Test-Vbp 'b993_coll_newenum_x86' "$Tests\b993_coll_newenum\b993.vbp" $b993Expected -Arch "x86"
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204

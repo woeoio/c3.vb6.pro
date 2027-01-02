@@ -1707,6 +1707,8 @@ void* vb6_Forms_GetActive(void) {
 // ============================================================
 typedef HRESULT (*vb6_NamedDispInvokeFn)(void* self, DISPID id, WORD wFlags,
                                          DISPPARAMS* pdp, VARIANT* pVarResult);
+/* b993: _NewEnum (DISPID -4) 可选回调; 往 pVarResult 写 VT_UNKNOWN 的 IEnumVARIANT (refCount=1) */
+typedef HRESULT (*vb6_NamedDispNewEnumFn)(void* self, VARIANT* pVarResult);
 
 typedef struct vb6_NamedDisp {
     const IDispatchVtbl* lpVtbl;
@@ -1715,6 +1717,7 @@ typedef struct vb6_NamedDisp {
     int nameCount;
     DISPID defaultDispId;          /* DISPID_VALUE -> this DISPID; DISPID_UNKNOWN = none */
     vb6_NamedDispInvokeFn invoke;
+    vb6_NamedDispNewEnumFn newEnum; /* b993: NULL = 不支持 _NewEnum */
 } vb6_NamedDisp;
 
 static HRESULT STDMETHODCALLTYPE vb6_namedDisp_QueryInterface(IDispatch* self, REFIID riid, void** ppv) {
@@ -1756,6 +1759,11 @@ static HRESULT STDMETHODCALLTYPE vb6_namedDisp_GetIDsOfNames(IDispatch* self, RE
     for (UINT i = 0; i < cNames; i++) {
         rgDispId[i] = DISPID_UNKNOWN;
         if (!rgszNames[i]) continue;
+        /* b993: _NewEnum 必须答 OLE 固定 DISPID -4 (vb6_ForEach_Init 硬发 -4 调 Invoke) */
+        if (o->newEnum && _wcsicmp(rgszNames[i], L"_NewEnum") == 0) {
+            rgDispId[i] = (DISPID)-4;
+            continue;
+        }
         for (int d = 1; d < o->nameCount; d++) {
             if (_wcsicmp(rgszNames[i], o->names[d]) == 0) { rgDispId[i] = (DISPID)d; break; }
         }
@@ -1774,6 +1782,8 @@ static HRESULT STDMETHODCALLTYPE vb6_namedDisp_Invoke(IDispatch* self, DISPID di
         return DISP_E_MEMBERNOTFOUND;
     if (dispIdMember == DISPID_VALUE && o->defaultDispId != DISPID_UNKNOWN)
         dispIdMember = o->defaultDispId;
+    if (dispIdMember == (DISPID)-4 && o->newEnum)
+        return o->newEnum(o, pVarResult);
     if (dispIdMember < 1 || dispIdMember >= o->nameCount) return DISP_E_MEMBERNOTFOUND;
     return o->invoke(o, dispIdMember, wFlags, pdp, pVarResult);
 }
@@ -1897,7 +1907,7 @@ static HRESULT screenDispInvoke(void* self, DISPID id, WORD wFlags,
 static vb6_NamedDisp g_screenDisp = {
     NULL, 1, kScreenDispNames,
     (int)(sizeof(kScreenDispNames) / sizeof(kScreenDispNames[0])),
-    DISPID_UNKNOWN, screenDispInvoke
+    DISPID_UNKNOWN, screenDispInvoke, NULL
 };
 void* vb6_Screen_Dispatch(void) {
     if (!g_screenDisp.lpVtbl) g_screenDisp.lpVtbl = &g_vb6NamedDispVtbl;
@@ -1974,12 +1984,117 @@ static HRESULT printerDispInvoke(void* self, DISPID id, WORD wFlags,
 static vb6_NamedDisp g_printerDisp = {
     NULL, 1, kPrinterDispNames,
     (int)(sizeof(kPrinterDispNames) / sizeof(kPrinterDispNames[0])),
-    DISPID_UNKNOWN, printerDispInvoke
+    DISPID_UNKNOWN, printerDispInvoke, NULL
 };
 void* vb6_Printer_Dispatch(void) {
     if (!g_printerDisp.lpVtbl) g_printerDisp.lpVtbl = &g_vb6NamedDispVtbl;
     return (void*)&g_printerDisp;
 }
+
+/* ---- b993: Forms / Printers 的 _NewEnum (IEnumVARIANT) ----
+   vb6_ForEach_Init 调 DISPID -4 取得 VT_UNKNOWN 后 QI IID_IEnumVARIANT, 再 Next(1, ...)。
+   元素: Forms = 每个窗体 HWND 的宿主包装器 (vb6_UC_WrapHostObject, 所有权转移, 与
+   vb6_ForEach_InitForms 同款); Printers = Printer 单例 (AddRef)。空 HWND 槽跳过不计数。
+   数量按建枚举时快照 (同 memEnumNew), Reset 回 0, Clone 复制游标。 */
+#define VB6_CE_FORMS    0
+#define VB6_CE_PRINTERS 1
+
+typedef struct vb6_CollEnum {
+    const IEnumVARIANTVtbl* lpVtbl;
+    LONG refCount;
+    int32_t kind;
+    int32_t total;
+    int32_t pos;
+} vb6_CollEnum;
+
+static const IEnumVARIANTVtbl g_vb6CollEnumVtbl;
+
+static vb6_CollEnum* vb6_CollEnumNew(int32_t kind, int32_t total) {
+    vb6_CollEnum* e = (vb6_CollEnum*)calloc(1, sizeof(vb6_CollEnum));
+    if (!e) return NULL;
+    e->lpVtbl = &g_vb6CollEnumVtbl;
+    e->refCount = 1;
+    e->kind = kind;
+    e->total = total;
+    e->pos = 0;
+    return e;
+}
+
+static HRESULT STDMETHODCALLTYPE vb6_ce_QueryInterface(IEnumVARIANT* self, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    *ppv = NULL;
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IEnumVARIANT)
+        || IsEqualIID(riid, &IID_IDispatch)) {
+        *ppv = (void*)self;
+        self->lpVtbl->AddRef(self);
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE vb6_ce_AddRef(IEnumVARIANT* self) {
+    return (ULONG)InterlockedIncrement(&((vb6_CollEnum*)self)->refCount);
+}
+static ULONG STDMETHODCALLTYPE vb6_ce_Release(IEnumVARIANT* self) {
+    vb6_CollEnum* e = (vb6_CollEnum*)self;
+    LONG left = InterlockedDecrement(&e->refCount);
+    if (left == 0) free(e);
+    return (ULONG)left;
+}
+static HRESULT STDMETHODCALLTYPE vb6_ce_Next(IEnumVARIANT* self, ULONG celt,
+                                             VARIANT* rgVar, ULONG* pCeltFetched) {
+    vb6_CollEnum* e = (vb6_CollEnum*)self;
+    if (pCeltFetched) *pCeltFetched = 0;
+    if (!rgVar) return E_POINTER;
+    ULONG got = 0;
+    while (got < celt && e->pos < e->total) {
+        int32_t idx = e->pos++;
+        VariantInit(&rgVar[got]);
+        if (e->kind == VB6_CE_FORMS) {
+            void* hwnd = vb6_Forms_Item(idx);
+            if (!hwnd) continue;
+            rgVar[got].vt = VT_DISPATCH;
+            rgVar[got].pdispVal = (IDispatch*)vb6_UC_WrapHostObject(hwnd);
+            got++;
+        } else {
+            void* p = vb6_Printer_Dispatch();
+            if (!p) continue;
+            rgVar[got].vt = VT_DISPATCH;
+            rgVar[got].pdispVal = (IDispatch*)p;
+            ((IDispatch*)p)->lpVtbl->AddRef((IDispatch*)p);
+            got++;
+        }
+    }
+    if (pCeltFetched) *pCeltFetched = got;
+    return (got == celt) ? S_OK : S_FALSE;
+}
+static HRESULT STDMETHODCALLTYPE vb6_ce_Skip(IEnumVARIANT* self, ULONG celt) {
+    vb6_CollEnum* e = (vb6_CollEnum*)self;
+    while (celt > 0 && e->pos < e->total) { e->pos++; celt--; }
+    return (e->pos < e->total) ? S_OK : S_FALSE;
+}
+static HRESULT STDMETHODCALLTYPE vb6_ce_Reset(IEnumVARIANT* self) {
+    ((vb6_CollEnum*)self)->pos = 0;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE vb6_ce_Clone(IEnumVARIANT* self, IEnumVARIANT** ppEnum) {
+    vb6_CollEnum* e = (vb6_CollEnum*)self;
+    if (!ppEnum) return E_POINTER;
+    *ppEnum = NULL;
+    vb6_CollEnum* c = vb6_CollEnumNew(e->kind, e->total);
+    if (!c) return E_OUTOFMEMORY;
+    c->pos = e->pos;
+    *ppEnum = (IEnumVARIANT*)c;
+    return S_OK;
+}
+static const IEnumVARIANTVtbl g_vb6CollEnumVtbl = {
+    vb6_ce_QueryInterface,
+    vb6_ce_AddRef,
+    vb6_ce_Release,
+    vb6_ce_Next,
+    vb6_ce_Skip,
+    vb6_ce_Reset,
+    vb6_ce_Clone,
+};
 
 /* ---- Forms collection ---- */
 #define ND_FORMS_COUNT 1
@@ -2006,10 +2121,21 @@ static HRESULT formsDispInvoke(void* self, DISPID id, WORD wFlags,
     }
 }
 
+/* b993: Forms._NewEnum —— 枚举窗体注册表, 每项交宿主包装器 (同静态 For Each f In Forms) */
+static HRESULT formsNewEnum(void* self, VARIANT* out) {
+    (void)self;
+    if (!out) return S_OK;
+    vb6_CollEnum* e = vb6_CollEnumNew(VB6_CE_FORMS, vb6_Forms_Count());
+    if (!e) return E_OUTOFMEMORY;
+    out->vt = VT_UNKNOWN;
+    out->punkVal = (IUnknown*)e;
+    return S_OK;
+}
+
 static vb6_NamedDisp g_formsDisp = {
     NULL, 1, kFormsDispNames,
     (int)(sizeof(kFormsDispNames) / sizeof(kFormsDispNames[0])),
-    ND_FORMS_ITEM, formsDispInvoke
+    ND_FORMS_ITEM, formsDispInvoke, formsNewEnum
 };
 void* vb6_Forms_Dispatch(void) {
     if (!g_formsDisp.lpVtbl) g_formsDisp.lpVtbl = &g_vb6NamedDispVtbl;
@@ -2036,10 +2162,22 @@ static HRESULT printersDispInvoke(void* self, DISPID id, WORD wFlags,
     }
 }
 
+/* b993: Printers._NewEnum —— 按 Count 逐项交 Printer 单例 (AddRef); 当前 Count 恒 0
+   (未 EnumPrinters) ⇒ 零轮, 与集合空一致。 */
+static HRESULT printersNewEnum(void* self, VARIANT* out) {
+    (void)self;
+    if (!out) return S_OK;
+    vb6_CollEnum* e = vb6_CollEnumNew(VB6_CE_PRINTERS, vb6_Printers_Count());
+    if (!e) return E_OUTOFMEMORY;
+    out->vt = VT_UNKNOWN;
+    out->punkVal = (IUnknown*)e;
+    return S_OK;
+}
+
 static vb6_NamedDisp g_printersDisp = {
     NULL, 1, kPrintersDispNames,
     (int)(sizeof(kPrintersDispNames) / sizeof(kPrintersDispNames[0])),
-    ND_FORMS_ITEM, printersDispInvoke
+    ND_FORMS_ITEM, printersDispInvoke, printersNewEnum
 };
 void* vb6_Printers_Dispatch(void) {
     if (!g_printersDisp.lpVtbl) g_printersDisp.lpVtbl = &g_vb6NamedDispVtbl;

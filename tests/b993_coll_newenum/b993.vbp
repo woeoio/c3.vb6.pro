@@ -1,0 +1,5 @@
+Type=Exe
+Form=Form993.frm
+Module=Mod993; Mod993.bas
+Startup="Sub Main"
+Name="b993"
