@@ -249,6 +249,10 @@ FrmControlType FrmParser::parseControlType(const std::string& typeName) {
     // ("updown" 里既没有 "dtpicker" 也没有 "monthview")，VB6 侧另有 ProgID 写法
     // MSComctlLib.UpDown.1，同样命中这条。
     if (lower.find("updown") != std::string::npos) return FrmControlType::UpDown;
+    // b1004: MSComCtl2.Animation (SysAnimate32) 与 MSComCtl2.FlatScrollBar (SCROLLBAR)。
+    // "flatscrollbar" 与上面任何一条都互不为子串；Animation 也排在 UpDown 之后、Unknown 之前。
+    if (lower.find("flatscrollbar") != std::string::npos) return FrmControlType::FlatScrollBar;
+    if (lower.find("animation") != std::string::npos) return FrmControlType::Animation;
     // C30-3: MaskEdBox (MSMask.MaskEdBox / MaskEdBox)。"maskedbox" 与上面任何一条
     // 互不为子串（既没有 "updown" 也没有 "mask" 开头的其他控件），VB6 侧另有
     // ProgID 写法 MSMask.MaskEdBox.1，同样命中这条。
@@ -333,6 +337,10 @@ const char* FrmParser::controlTypeToWin32Class(FrmControlType type) {
         // 与 DTPicker 同一族，类同样由 vb6forms.c 那次 InitCommonControlsEx 的
         // ICC_DATE_CLASSES 请求过 ⇒ 不需要 RTL 自注册兜底。
         case FrmControlType::MonthView:    return "SysMonthCal32";
+        // b1004: comctl32 的 SysAnimate32（ICC_ANIMATE_CLASS 已在 vb6forms.c 申请）；
+        // FlatScrollBar 用标准 SCROLLBAR 类（与 HScrollBar/VScrollBar 同类，按样式位区分）。
+        case FrmControlType::Animation:     return "SysAnimate32";
+        case FrmControlType::FlatScrollBar: return "SCROLLBAR";
         // C29-RT: RichTextBox —— 类不在 comctl32 里，是 Msftedit.dll 注册的 RICHEDIT50W
         // （richedit.h:41 MSFTEDIT_CLASS）。⇒ vb6_ComCtl_Init 里多了一步 LoadLibrary，
         // 否则 CreateWindowEx 直接失败（实测：类不在时 GetClassInfoW 问不出）。
@@ -423,6 +431,8 @@ const char* FrmParser::controlTypeToVb6Name(FrmControlType type) {
         case FrmControlType::DTPicker:     return "DTPicker";
         case FrmControlType::MonthView:    return "MonthView";
         case FrmControlType::UpDown:       return "UpDown";
+        case FrmControlType::Animation:    return "Animation";
+        case FrmControlType::FlatScrollBar:return "FlatScrollBar";
         case FrmControlType::MaskEdBox:    return "MaskEdBox";
         case FrmControlType::MSComm:       return "MSComm";
         case FrmControlType::Adodc:        return "Adodc";

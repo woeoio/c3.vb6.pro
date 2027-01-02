@@ -693,6 +693,9 @@
 251 RCDATA "../rtl/core/vb6forms/vb6forms_ado.c"
 // b962: native WinHTTP (WinHttp.WinHttpRequest.5.1) -- raw IDispatch over winhttp.dll
 252 RCDATA "../rtl/core/vb6forms/vb6forms_winhttp.c"
+// b1004: MSComCtl2 Animation (SysAnimate32) / FlatScrollBar (SCROLLBAR)
+275 RCDATA "../rtl/core/vb6forms/vb6forms_animation.c"
+276 RCDATA "../rtl/core/vb6forms/vb6forms_flatsb.c"
 // b963: native MSXML object model (DOM/XPath/XSLT/XMLHTTP) -- version-agnostic
 253 RCDATA "../rtl/core/vb6forms/vb6forms_msxml.c"
 // native ScriptControl over QuickJS (b973)

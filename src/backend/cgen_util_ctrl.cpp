@@ -312,6 +312,24 @@ Vb6Type CCodeGen::controlPropType(FrmControlType ctrlType, const std::string& pr
         if (p == "bubblevisible") return Vb6Type::Boolean;      // -1/0
         if (p == "textposition" || p == "bubbletop") return Vb6Type::Long;
     }
+    if (ctrlType == FrmControlType::Animation) {
+        // b1004: IAnimation。布尔 getter 答 -1/0；BackStyle/BackColor/OLEDropMode 是 Long。
+        if (p == "autoplay" || p == "center" || p == "enabled") return Vb6Type::Boolean;
+        if (p == "backstyle" || p == "backcolor" || p == "oledropmode") return Vb6Type::Long;
+    }
+    if (ctrlType == FrmControlType::FlatScrollBar) {
+        // b1004: IFlatSB。Min/Max/Value/SmallChange/LargeChange 是 VB6 Integer(16 位)。
+        if (p == "min" || p == "max" || p == "value"
+            || p == "smallchange" || p == "largechange") {
+            return Vb6Type::Integer;
+        }
+        if (p == "appearance" || p == "arrows" || p == "mousepointer"
+            || p == "orientation") {
+            return Vb6Type::Long;
+        }
+        if (p == "enabled") return Vb6Type::Boolean;
+        if (p == "mouseicon") return Vb6Type::Object;
+    }
     if (ctrlType == FrmControlType::RichTextBox) {
         // C29-RT-a: 同一口径。vb6_RTB_Get* 除 SelText 外全是 int32_t（布尔按 VB6 的 -1/0 给，
         // ScrollBars 是枚举、两条量程是数值）；SelText 的 getter 返回 wchar_t* ⇒ String。
@@ -911,6 +929,28 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
         if (propLower == "visible") return "vb6_GetControlVisible";
         if (propLower == "enabled") return "vb6_GetControlEnabled";
         break;
+    // b1004: Animation (SysAnimate32) / FlatScrollBar (SCROLLBAR) 原生读侧。
+    case FrmControlType::Animation:
+        if (propLower == "autoplay") return "vb6_GetAnimAutoPlay";
+        if (propLower == "backstyle") return "vb6_GetAnimBackStyle";
+        if (propLower == "center") return "vb6_GetAnimCenter";
+        if (propLower == "oledropmode") return "vb6_GetAnimOLEDropMode";
+        if (propLower == "backcolor") return "vb6_GetControlBackColor";
+        if (propLower == "visible") return "vb6_GetControlVisible";
+        if (propLower == "enabled") return "vb6_GetControlEnabled";
+        break;
+    case FrmControlType::FlatScrollBar:
+        if (propLower == "appearance") return "vb6_GetFlatSBAppearance";
+        if (propLower == "arrows") return "vb6_GetFlatSBArrows";
+        if (propLower == "orientation") return "vb6_GetFlatSBOrientation";
+        if (propLower == "min") return "vb6_GetScrollMin";
+        if (propLower == "max") return "vb6_GetScrollMax";
+        if (propLower == "value") return "vb6_GetScrollValue";
+        if (propLower == "smallchange") return "vb6_GetSmallChange";
+        if (propLower == "largechange") return "vb6_GetLargeChange";
+        if (propLower == "visible") return "vb6_GetControlVisible";
+        if (propLower == "enabled") return "vb6_GetControlEnabled";
+        break;
     case FrmControlType::Slider:
         if (propLower == "orientation") return "vb6_Slider_GetOrientation";
         if (propLower == "tickfrequency") return "vb6_Slider_GetTickFrequency";
@@ -1472,6 +1512,29 @@ if (propLower == "currentx") return "vb6_SetCurrentX";
         if (propLower == "visible") return "vb6_SetControlVisible";
         if (propLower == "enabled") return "vb6_SetControlEnabled";
         break;
+    // b1004: Animation / FlatScrollBar 原生写侧。
+    case FrmControlType::Animation:
+        if (propLower == "autoplay") return "vb6_SetAnimAutoPlay";
+        if (propLower == "backstyle") return "vb6_SetAnimBackStyle";
+        if (propLower == "center") return "vb6_SetAnimCenter";
+        if (propLower == "oledropmode") return "vb6_SetAnimOLEDropMode";
+        if (propLower == "backcolor") return "vb6_SetControlBackColor";
+        if (propLower == "visible") return "vb6_SetControlVisible";
+        if (propLower == "enabled") return "vb6_SetControlEnabled";
+        break;
+    case FrmControlType::FlatScrollBar:
+        if (propLower == "appearance") return "vb6_SetFlatSBAppearance";
+        if (propLower == "arrows") return "vb6_SetFlatSBArrows";
+        if (propLower == "orientation") return "vb6_SetFlatSBOrientation";
+        if (propLower == "min") return "vb6_SetScrollMin";
+        if (propLower == "max") return "vb6_SetScrollMax";
+        if (propLower == "value") return "vb6_SetScrollValue";
+        if (propLower == "smallchange") return "vb6_SetSmallChange";
+        if (propLower == "largechange") return "vb6_SetLargeChange";
+        if (propLower == "hwnd") return "vb6_FlatSB_SetHwndNoop";
+        if (propLower == "visible") return "vb6_SetControlVisible";
+        if (propLower == "enabled") return "vb6_SetControlEnabled";
+        break;
     case FrmControlType::Slider:
         if (propLower == "orientation") return "vb6_Slider_SetOrientation";
         if (propLower == "tickfrequency") return "vb6_Slider_SetTickFrequency";
@@ -1962,6 +2025,32 @@ long CCodeGen::updownStyleBits(const FrmControl& ctrl) const {
     return style;
 }
 
+// b1004: Animation (SysAnimate32) 创建样式位。ACS_CENTER=1 / ACS_TRANSPARENT=2 / ACS_AUTOPLAY=4。
+// 默认 BackStyle=0(Transparent)、Center=False、AutoPlay=False。
+long CCodeGen::animationStyleBits(const FrmControl& ctrl) const {
+    constexpr long kAcsCenter      = 0x0001L;
+    constexpr long kAcsTransparent = 0x0002L;
+    constexpr long kAcsAutoPlay    = 0x0004L;
+    long style = 0;
+    auto v = ctrl.properties.find("Center");
+    if (v != ctrl.properties.end() && v->second.intValue != 0) style |= kAcsCenter;
+    v = ctrl.properties.find("AutoPlay");
+    if (v != ctrl.properties.end() && v->second.intValue != 0) style |= kAcsAutoPlay;
+    v = ctrl.properties.find("BackStyle");
+    long bs = (v != ctrl.properties.end()) ? (long)v->second.intValue : 0;
+    if (bs == 0) style |= kAcsTransparent;
+    return style;
+}
+
+// b1004: FlatScrollBar (标准 SCROLLBAR 类) 创建样式位。Orientation: 0=Vertical(默认), 1=Horizontal。
+// SBS_VERT=1 / SBS_HORZ=0。
+long CCodeGen::flatScrollBarStyleBits(const FrmControl& ctrl) const {
+    constexpr long kSbsVert = 0x0001L;
+    auto v = ctrl.properties.find("Orientation");
+    long ori = (v != ctrl.properties.end()) ? (long)v->second.intValue : 0;
+    return (ori == 0) ? kSbsVert : 0L;
+}
+
 // C29-SL-l（账 #143）: 把一条“控件对象表达式”折成 (控件类型, 那枚窗口的 C 表达式)。
 // 三种形态都要认，因为控件方法的发码有两条码头：
 //   · 表达式路给 `vb6_hwnd_List1`（裸槽，visit(IndexOrCallExpr) 的 marker）；
@@ -2073,8 +2162,21 @@ std::string CCodeGen::controlZeroArgMethod(FrmControlType ctrlType,
     // 对 Refresh 的语义就是这条 RTL 出口（用户自定义 .ctl Refresh 不在 Form/PictureBox 档）。
     if (memberLower == "refresh"
         && (ctrlType == FrmControlType::Form || ctrlType == FrmControlType::PictureBox
-            || ctrlType == FrmControlType::ImageCombo))
+            || ctrlType == FrmControlType::ImageCombo
+            || ctrlType == FrmControlType::FlatScrollBar))
         return controlExit("vb6_ControlRefresh", 1, outArgc);
+    // b1004: Animation / FlatScrollBar 的零参方法。
+    // 注意 Animation.OLEDrag 由 callee_member 的通用 OLEDrag 通道接管，不在本表。
+    if (ctrlType == FrmControlType::Animation) {
+        if (memberLower == "close")    return controlExit("vb6_Anim_Close", 1, outArgc);
+        if (memberLower == "stop")     return controlExit("vb6_Anim_Stop", 1, outArgc);
+        if (memberLower == "aboutbox") return controlExit("vb6_Anim_AboutBox", 1, outArgc);
+        // 0 参 Play（.Play 语句形）走默认参数版本；带参 Play 在 com_bind 单独改道。
+        if (memberLower == "play")     return controlExit("vb6_Anim_PlayDefaults", 1, outArgc);
+    }
+    if (ctrlType == FrmControlType::FlatScrollBar) {
+        if (memberLower == "aboutbox") return controlExit("vb6_FlatSB_AboutBox", 1, outArgc);
+    }
     if (memberLower == "clearsel" && ctrlType == FrmControlType::Slider)
         return controlExit("vb6_intrSlider_ClearSel", 1, outArgc);
     // ⚠ `.Cls` **不登记在本表**：它属于画布家族 (Cls / Print / Line)，出口名只许出自
@@ -2127,6 +2229,9 @@ std::string CCodeGen::controlOneArgMethod(FrmControlType ctrlType,
     // 这张表，`ud1.SimDelta 1` 会退化成“取属性 + 丢结果”，所以夹具只用带括号那形。
     if (ctrlType == FrmControlType::UpDown && memberLower == "simdelta")
         return controlExit("vb6_UpDown_SimDelta", 2, outArgc);
+    // b1004: Animation.Open filename（一个参数）。
+    if (ctrlType == FrmControlType::Animation && memberLower == "open")
+        return controlExit("vb6_Anim_Open", 2, outArgc);
     if (memberLower != "textheight" && memberLower != "textwidth") return "";
     switch (ctrlType) {
         case FrmControlType::Form:
@@ -2391,6 +2496,33 @@ void CCodeGen::emitUpDownDesignTimeInit(const FrmControl& ctrl, const std::strin
                 + udProp("SyncBuddy") + ", " + buddy + ");");
 }
 
+// b1004: Animation 设计期值面（两条创建路共用）。参数顺序与 -999 哨兵口径只在 RTL 一侧定。
+void CCodeGen::emitAnimationDesignTimeInit(const FrmControl& ctrl, const std::string& hwndExpr) {
+    auto anProp = [&](const char* key) -> std::string {
+        auto it = ctrl.properties.find(key);
+        if (it == ctrl.properties.end()) return "-999";
+        return intLiteralText(static_cast<int64_t>((int)it->second.intValue), true);
+    };
+    c_.emitLine("vb6_Anim_Init((void*)" + hwndExpr + ", "
+                + anProp("AutoPlay") + ", " + anProp("BackStyle") + ", "
+                + anProp("Center") + ", " + anProp("Enabled") + ", "
+                + anProp("OLEDropMode") + ");");
+}
+
+// b1004: FlatScrollBar 设计期值面（两条创建路共用）。
+void CCodeGen::emitFlatScrollBarDesignTimeInit(const FrmControl& ctrl, const std::string& hwndExpr) {
+    auto fsProp = [&](const char* key) -> std::string {
+        auto it = ctrl.properties.find(key);
+        if (it == ctrl.properties.end()) return "-999";
+        return intLiteralText(static_cast<int64_t>((int)it->second.intValue), true);
+    };
+    c_.emitLine("vb6_FlatSB_Init((void*)" + hwndExpr + ", "
+                + fsProp("Min") + ", " + fsProp("Max") + ", " + fsProp("Value") + ", "
+                + fsProp("SmallChange") + ", " + fsProp("LargeChange") + ", "
+                + fsProp("Orientation") + ", " + fsProp("Appearance") + ", "
+                + fsProp("Arrows") + ", " + fsProp("Enabled") + ");");
+}
+
 // 账 #83(a)（C29-SL-r）: VB6 的 `TabStop` 默认 True,而本项目**两条创建路以前都不立 WS_TABSTOP**
 // —— 探针 `.build/sltab` 实测：顶层按钮（`.frm` 没写 TabStop）读回 0、Frame 里的按钮与文本框也读回 0，
 // 只有"`.frm` 写了 `TabStop = 0`"那一枚碰巧对（因为它要的就是 0）。RTL 那边其实一直按"默认 True"写的
@@ -2420,6 +2552,8 @@ long CCodeGen::controlTabStopStyleBit(const FrmControl& ctrl) const {
     case FrmControlType::OLE:
     case FrmControlType::ImageList:
     case FrmControlType::CommonDialog:
+    case FrmControlType::Animation:
+    case FrmControlType::FlatScrollBar:
     case FrmControlType::Form:
     case FrmControlType::MDIForm:
     case FrmControlType::Unknown:
@@ -2679,6 +2813,12 @@ long CCodeGen::controlTypeStyleBits(const FrmControl& ctrl) const {
         case FrmControlType::UpDown:
             style |= updownStyleBits(ctrl);
             break;
+        case FrmControlType::Animation:
+            style |= animationStyleBits(ctrl);
+            break;
+        case FrmControlType::FlatScrollBar:
+            style |= flatScrollBarStyleBits(ctrl);
+            break;
         case FrmControlType::ImageCombo:
             // 容器自身无边框/不画字，视觉与文本全交给内嵌的 owner-draw COMBOBOX。
             // Style/字体/颜色等由创建后的设计期 init 落到子 combo 上。
@@ -2698,7 +2838,10 @@ bool CCodeGen::controlTypeClearsCaption(const FrmControl& ctrl) const {
            ctrl.controlType == FrmControlType::Shape ||
            ctrl.controlType == FrmControlType::Line ||
            // ImageCombo 的文字走 vb6_ImageCombo_SetText 落到内嵌子 combo，容器自身不存标题。
-           ctrl.controlType == FrmControlType::ImageCombo;
+           ctrl.controlType == FrmControlType::ImageCombo ||
+           // b1004: Animation / FlatScrollBar 都不显示窗口标题。
+           ctrl.controlType == FrmControlType::Animation ||
+           ctrl.controlType == FrmControlType::FlatScrollBar;
 }
 
 // C29-1a: Line 的窗口矩形就是四个端点的包围盒 (单位 = 容器缇值, 与 .frm 存的一致)。
@@ -3066,6 +3209,7 @@ const char* CCodeGen::getDefaultPropertyName(FrmControlType ctrlType) {
     case FrmControlType::Image:        return "Picture";  // P17.2
     case FrmControlType::HScrollBar:   return "Value";  // P20-41
     case FrmControlType::VScrollBar:   return "Value";  // P20-41
+    case FrmControlType::FlatScrollBar:return "Value";  // b1004: IFlatSB 默认成员 _Value/Value
     default:                           return nullptr;
     }
 }
@@ -3098,7 +3242,8 @@ Vb6Type CCodeGen::defaultPropType(FrmControlType ctrlType) {
     case FrmControlType::CheckBox:     return Vb6Type::Integer;
     case FrmControlType::OptionButton: return Vb6Type::Boolean;
     case FrmControlType::HScrollBar:
-    case FrmControlType::VScrollBar:   return Vb6Type::Integer;
+    case FrmControlType::VScrollBar:
+    case FrmControlType::FlatScrollBar: return Vb6Type::Integer;
     default:                           return Vb6Type::Unknown;
     }
 }

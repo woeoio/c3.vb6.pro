@@ -1665,7 +1665,7 @@ function Test-GuiVbpCase {
     # 以支持免注册便携部署: 第三方 OCX 控件无需本机注册即可 LoadLibrary 加载
     $srcDir = Split-Path $vbp -Parent
     if (Test-Path -LiteralPath $srcDir) {
-        Get-ChildItem $srcDir -File | Where-Object { $_.Extension -match '\.(ocx|dll|tlb)$' } | ForEach-Object {
+        Get-ChildItem $srcDir -File | Where-Object { $_.Extension -match '\.(ocx|dll|tlb|avi)$' } | ForEach-Object {
             Copy-Item -Force $_.FullName $guiOut | Out-Null
         }
     }
@@ -4222,6 +4222,21 @@ function Test-Mscomct2Typelib {
     }
 }
 
+function Test-Ms2Native {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] mscomct2-native-b1004 ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b1004_mscomct2_native.ps1" 2>&1
+    # fixture registration for vbp_fixture_census: tests\ctrlmscomct2\Ms2App.vbp
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-DeclAliasGuard {
     $script:total++
     Write-Host -NoNewline "  [STATIC] decl_alias_guard ... "
@@ -5767,7 +5782,7 @@ function Test-Vbp {
     # 需要 NewTab01.ocx 在 exe 旁才能 regfree 加载。
     $srcDir = Split-Path $VbpFile -Parent
     if (Test-Path $srcDir) {
-        Get-ChildItem $srcDir -File | Where-Object { $_.Extension -match '\.(ocx|dll|tlb)$' } | ForEach-Object {
+        Get-ChildItem $srcDir -File | Where-Object { $_.Extension -match '\.(ocx|dll|tlb|avi)$' } | ForEach-Object {
             Copy-Item -Force $_.FullName $OutDir | Out-Null
         }
     }
@@ -12921,6 +12936,41 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
         # 这一针钉的就是“比对的号”本身 —— 右侧那个句柄名证明它落在 ud1 的 arm 上。
         'pNM42->code == -722 && (void*)pNM42->hwndFrom == vb6_hwnd_ud1',
         'vb6_UpDown_SetAlignment(vb6_hwnd_ud1, 0);')
+
+    # ---- b1004: MSComCtl2 Animation / FlatScrollBar 原生实现（SysAnimate32 + SCROLLBAR）----
+    # 两条路（顶层窗体 & Frame 容器子控件）都用真 VB6 夹具验：属性面、运行期改写、
+    # 方法发码（Open/Play/Stop/Close、Refresh）、Change/Scroll 派发、Animation Click。
+    $ms2Needles = @(
+        "AN1-init=True/1/True/1", "AN2-init=False/0/False/0",
+        "AN3-type=Boolean/Long", "AN4-rt=True/1/True/False",
+        "AN5-rt2=False/0/False", "AN6-back=65280",
+        "AN7-method-ok",
+        "FS1-init=10/200/60/5/20", "FS1-style=1/2/0",
+        "FS2-init=0/100/25/2/10", "FS2-style=0/0/1",
+        "FS3-type=Integer/2/Long", "FS4-hwnd=True",
+        "FS5-rt=0/100/42/7/15", "FS6-chg=1/42",
+        "FS7-rtstyle=2/1/0", "FS8-ori=0", "FS9-ori=1", "FS9b-refresh=ok",
+        "FS10-chg=1/43", "FS11-scroll=1/45",
+        "AN8-click=1", "AN9-frame=1/True/False",
+        "FS12-frame=5/50/20/3/7/1/1", "MS2-DONE")
+    Test-Vbp "ctrlmscomct2" "$Tests\ctrlmscomct2\Ms2App.vbp" $ms2Needles
+    Test-Vbp "ctrlmscomct2_x86" "$Tests\ctrlmscomct2\Ms2App.vbp" $ms2Needles -Arch "x86"
+    Test-EmitcShape "ms2_emitc_native" @("$Tests\ctrlmscomct2\Ms2App.vbp") @(
+        '"SysAnimate32", "",',
+        '"SCROLLBAR", "",',
+        'vb6_Anim_Init((void*)vb6_hwnd_an1, -1L, 1L, -1L, -999, 1L);',
+        'vb6_Anim_Init((void*)vb6_hwnd_an2, -999, -999, -999, -999, -999);',
+        'vb6_FlatSB_Init((void*)vb6_hwnd_fs1, 10L, 200L, 60L, 5L, 20L, 0L, 1L, 2L, -999);',
+        'vb6_FlatSB_Init((void*)vb6_hwnd_fs2, 0L, 100L, 25L, 2L, 10L, 1L, -999, -999, -999);',
+        'vb6_Anim_Init((void*)vb6_hwnd_an3, -999, 1L, -1L, -999, -999);',
+        'vb6_FlatSB_Init((void*)vb6_hwnd_fs3, 5L, 50L, 20L, 3L, 7L, 1L, -999, 1L, -999);',
+        'vb6_InstallControlSubclass((void*)vb6_hwnd_an1, (void*)vb6_ctrl_subproc_an1);',
+        'vb6_Anim_Open((void*)vb6_hwnd_an2, aviPath);',
+        'vb6_Anim_Play((void*)vb6_hwnd_an2, (int32_t)(1), 0, -1);',
+        'vb6_Anim_PlayDefaults((void*)vb6_hwnd_an2);',
+        'vb6_Anim_Stop((void*)vb6_hwnd_an2);',
+        'vb6_Anim_Close((void*)vb6_hwnd_an2);',
+        'vb6_ControlRefresh((void*)vb6_hwnd_fs1);')
 
     # ---- C30-4: MSComm（Win32 串口 API + 读线程）----
     # 本机无串口硬件 ⇒ 用 C3 的测试钩子 C3_MSCOMM_DEVICE=\\.\NUL 走“开-写-计数-EOF-关”这一路。
@@ -22576,6 +22626,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-MsdglTypelib }
     if (Enter-StaticShard) { Test-TabdlgTypelib }
     if (Enter-StaticShard) { Test-Mscomct2Typelib }
+if (Enter-StaticShard) { Test-Ms2Native }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

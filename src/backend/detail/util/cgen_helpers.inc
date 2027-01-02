@@ -890,6 +890,11 @@
     // C30-UD-a: UpDown 的设计期值面（Min/Max/Value/Increment/Wrap/Alignment/Orientation/
     // SyncBuddy/BuddyControl）—— 与 Slider 同一条口径，两条创建路调同一个出口。
     void emitUpDownDesignTimeInit(const FrmControl& ctrl, const std::string& hwndExpr);
+    // b1004: Animation / FlatScrollBar 的设计期值面（两条创建路共用）。
+    void emitAnimationDesignTimeInit(const FrmControl& ctrl, const std::string& hwndExpr);
+    void emitFlatScrollBarDesignTimeInit(const FrmControl& ctrl, const std::string& hwndExpr);
+    long animationStyleBits(const FrmControl& ctrl) const;
+    long flatScrollBarStyleBits(const FrmControl& ctrl) const;
 
     // VB6 PictureBox/Image 的 STATIC 控件不显示 Caption (标题在创建时应清空)。
     bool controlTypeClearsCaption(const FrmControl& ctrl) const;

@@ -163,7 +163,7 @@ if (-not (Test-Path -LiteralPath $tblPath)) {
 } else {
     $tblTxt = [IO.File]::ReadAllText($tblPath)
     $tbl = @([regex]::Matches($tblTxt, 'controlExit\("(vb6_[A-Za-z0-9_]+)",\s*(\d+),\s*outArgc\)'))
-    if ($tbl.Count -ne 26) { $viol += ('TABLE-ROWS: controlExit 答了 ' + $tbl.Count + ' 行 (恰好 26)') }
+    if ($tbl.Count -ne 32) { $viol += ('TABLE-ROWS: controlExit 答了 ' + $tbl.Count + ' 行 (恰好 32；b1004 补了 Animation/FlatScrollBar 6 行)') }
     $typArity = @{}
     if (Test-Path -LiteralPath $typPath) {
         $typTxt = [IO.File]::ReadAllText($typPath)

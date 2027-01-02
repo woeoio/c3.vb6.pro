@@ -728,6 +728,7 @@
                 if (findUserControlSpec(child.controlTypeName)) continue;
                 if (child.controlType == FrmControlType::HScrollBar
                     || child.controlType == FrmControlType::VScrollBar
+                    || child.controlType == FrmControlType::FlatScrollBar
                     || child.controlType == FrmControlType::Slider)
                     scrollCtrlsM3.push_back(&child);
                 if (!child.children.empty() && controlIsContainerType(child))
@@ -737,6 +738,7 @@
         for (const auto& ctrl : frmDesc.formControl.children) {
             if (ctrl.controlType == FrmControlType::HScrollBar
                 || ctrl.controlType == FrmControlType::VScrollBar
+                || ctrl.controlType == FrmControlType::FlatScrollBar
                 || ctrl.controlType == FrmControlType::Slider)
                 scrollCtrlsM3.push_back(&ctrl);
             if (!ctrl.children.empty() && controlIsContainerType(ctrl))
@@ -762,7 +764,8 @@
         c_.emitLine("vb6_Slider_BubbleNotify(scrollHwnd, scrollCode, HIWORD(wParam));");
     for (const FrmControl* ctrlPtr : scrollCtrlsM3) {
         const FrmControl& ctrl = *ctrlPtr;
-        if (ctrl.controlType == FrmControlType::HScrollBar || ctrl.controlType == FrmControlType::VScrollBar) {
+        if (ctrl.controlType == FrmControlType::HScrollBar || ctrl.controlType == FrmControlType::VScrollBar
+            || ctrl.controlType == FrmControlType::FlatScrollBar) {
             std::string ctrlHwnd = "vb6_hwnd_" + cIdent(ctrl.controlName);
             // 控件数组: 没有 `vb6_hwnd_VScroll1` 这一枚, 句柄在 `vb6_arr_VScroll1` 里按元素取;
             // `_Scroll/_Change` 处理器首形参是 Index (Form1.frm:1305), 调用必须带元素下标。

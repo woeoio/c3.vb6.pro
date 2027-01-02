@@ -1124,6 +1124,38 @@ int32_t vb6_UpDown_OnNotify(void* hwnd, int32_t code, void* lParam, int32_t* out
 // 返回落定后的位置。只该在 OnNotify 返回 ±1 时调。
 int32_t vb6_UpDown_Commit(void* hwnd, int32_t delta);
 
+// ---- b1004: MSComCtl2 Animation (SysAnimate32 原生复刻) ----
+// 创建样式位 ACS_CENTER=1/ACS_TRANSPARENT=2/ACS_AUTOPLAY=4；-999 哨兵 = 没写过不覆盖默认。
+void    vb6_Anim_Init(void* hwnd, long autoPlay, long backStyle, long center,
+                      long enabled, long oleDropMode);
+int32_t vb6_GetAnimAutoPlay(void* hwnd);
+void    vb6_SetAnimAutoPlay(void* hwnd, int32_t on);
+int32_t vb6_GetAnimBackStyle(void* hwnd);
+void    vb6_SetAnimBackStyle(void* hwnd, int32_t v);
+int32_t vb6_GetAnimCenter(void* hwnd);
+void    vb6_SetAnimCenter(void* hwnd, int32_t on);
+int32_t vb6_GetAnimOLEDropMode(void* hwnd);
+void    vb6_SetAnimOLEDropMode(void* hwnd, int32_t v);
+void    vb6_Anim_Open(void* hwnd, void* bstrFilename);
+void    vb6_Anim_Play(void* hwnd, int32_t repeat, int32_t startFrame, int32_t endFrame);
+void    vb6_Anim_PlayDefaults(void* hwnd);
+void    vb6_Anim_Stop(void* hwnd);
+void    vb6_Anim_Close(void* hwnd);
+void    vb6_Anim_AboutBox(void* hwnd);
+
+// ---- b1004: MSComCtl2 FlatScrollBar (标准 SCROLLBAR 类 + IFlatSB 属性面) ----
+void    vb6_FlatSB_Init(void* hwnd, long min, long max, long value,
+                        long smallChange, long largeChange, long orientation,
+                        long appearance, long arrows, long enabled);
+int32_t vb6_GetFlatSBAppearance(void* hwnd);
+void    vb6_SetFlatSBAppearance(void* hwnd, int32_t v);
+int32_t vb6_GetFlatSBArrows(void* hwnd);
+void    vb6_SetFlatSBArrows(void* hwnd, int32_t v);
+int32_t vb6_GetFlatSBOrientation(void* hwnd);
+void    vb6_SetFlatSBOrientation(void* hwnd, int32_t v);
+void    vb6_FlatSB_SetHwndNoop(void* hwnd, intptr_t v);
+void    vb6_FlatSB_AboutBox(void* hwnd);
+
 // ---- C30-3: MaskEdBox (MSMask.MaskEdBox → Win32 EDIT + RTL 掩码引擎) ----
 // 显示串恒为一位掩码一位字符（固定符/用户字符/提示符），所以“显示下标 == 掩码位下标”。
 // Text 含固定符（PromptInclude=True 时还含提示符）；ClipText 只含用户字符。

@@ -1,0 +1,8 @@
+Type=Exe
+Form=Ms2Form.frm
+Object={86CF1D34-0C5F-11D2-A9FC-0000F8754DA1}#2.0#0; MSCOMCT2.OCX
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#..\..\Windows\System32\stdole2.tlb#OLE Automation
+Startup="Ms2Form"
+Name="Ms2App"
+Title="Ms2App"
+ExeName32="Ms2App.exe"

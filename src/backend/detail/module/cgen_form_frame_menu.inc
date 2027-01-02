@@ -649,6 +649,13 @@
                 if (child.controlType == FrmControlType::UpDown) {
                     emitUpDownDesignTimeInit(child, childHwndRead(child));
                 }
+                // b1004: 容器里的 Animation / FlatScrollBar 同型，共用同一个出口。
+                if (child.controlType == FrmControlType::Animation) {
+                    emitAnimationDesignTimeInit(child, childHwndRead(child));
+                }
+                if (child.controlType == FrmControlType::FlatScrollBar) {
+                    emitFlatScrollBarDesignTimeInit(child, childHwndRead(child));
+                }
                 // 容器里的 ListView 以前完全不过 style_apply：FrmStats 的 5 个 ListView
                 // 都在 Frame 里，设计期 View=3 和 ColumnHeader 表头一条都没下发，
                 // RTL 侧 colCount/syncedCols 恒为 0，Form_Load 写 SubItems 就被静默丢弃。

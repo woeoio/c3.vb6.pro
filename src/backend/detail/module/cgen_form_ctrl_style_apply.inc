@@ -306,6 +306,17 @@
                 style |= updownStyleBits(ctrl);
                 break;
             }
+            // b1004: Animation (SysAnimate32) / FlatScrollBar (SCROLLBAR) 创建样式与共用折算函数同口径。
+            case FrmControlType::Animation: {
+                createCaption = "";
+                style |= animationStyleBits(ctrl);
+                break;
+            }
+            case FrmControlType::FlatScrollBar: {
+                createCaption = "";
+                style |= flatScrollBarStyleBits(ctrl);
+                break;
+            }
             case FrmControlType::ImageCombo:
                 // 自注册容器窗 (VB6_IMAGECOMBO) + 内嵌 owner-draw COMBOBOX；容器自身无外观。
                 // Style/ImageList/Text/集合等设计期属性由 emitImageComboDesignProps / bind pass 落。
@@ -820,6 +831,26 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
             emitUpDownDesignTimeInit(ctrl, udHwnd);
+        }
+
+        // b1004: Animation / FlatScrollBar 设计期值面（与容器路径共用一个出口）。
+        if (ctrl.controlType == FrmControlType::Animation) {
+            std::string anLower = ctrl.controlName;
+            std::transform(anLower.begin(), anLower.end(), anLower.begin(), ::tolower);
+            std::string anHwnd = knownControlArrays_.count(anLower) ?
+                ("vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", " +
+                 std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
+                ("vb6_hwnd_" + cIdent(ctrl.controlName));
+            emitAnimationDesignTimeInit(ctrl, anHwnd);
+        }
+        if (ctrl.controlType == FrmControlType::FlatScrollBar) {
+            std::string fsLower = ctrl.controlName;
+            std::transform(fsLower.begin(), fsLower.end(), fsLower.begin(), ::tolower);
+            std::string fsHwnd = knownControlArrays_.count(fsLower) ?
+                ("vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", " +
+                 std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
+                ("vb6_hwnd_" + cIdent(ctrl.controlName));
+            emitFlatScrollBarDesignTimeInit(ctrl, fsHwnd);
         }
 
         // C29-MV-a: MonthView 设计期的多月平铺。原生没有"行/列"这条消息 —— 平铺几个月完全

@@ -45,6 +45,9 @@ FrmControlType controlTypeFromName(const std::string& name) {
         {"picturebox", FrmControlType::PictureBox},
         {"image", FrmControlType::Image},
         {"updown", FrmControlType::UpDown},   // C30-UD-a: `Dim ud As UpDown` 这类声明认得出来
+        {"animation", FrmControlType::Animation},          // b1004: MSComCtl2.Animation
+        {"flatsb", FrmControlType::FlatScrollBar},         // b1004: IFlatSB 别名
+        {"flatscrollbar", FrmControlType::FlatScrollBar},  // b1004: MSComCtl2.FlatScrollBar
         // b960: 内建 DataGrid 既是窗体控件也是 UDT 字段/形参类型 (ComBoxGrid
         // `DataGridCntl As DataGrid`)。CI runner 未注册 MSDATGRD.OCX 类型库时
         // 类型名落入 Variant 兜底，若不在此认成控件对象槽，字段访问会发裸

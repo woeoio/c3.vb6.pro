@@ -147,6 +147,9 @@ void CCodeGen::emitFormFramework(const FrmFormDesc& frmDesc, Module& module) {
         "Sorted", "Style", "TabStop", "TickStyle", "Value", "Visible",
         // cgen_form.cpp 主函数体消费（窗体级/通用）：
         "AutoRedraw", "Caption", "Text",
+        // b1004: Animation / FlatScrollBar 的 emit*DesignTimeInit 消费：
+        "AutoPlay", "Center", "Appearance", "Arrows", "OLEDropMode",
+        "LargeChange", "SmallChange",
     };
     auto c3FindProp = [&c3UsedProps](const std::map<std::string, FrmValue>& mp,
                                      const std::string& k) {

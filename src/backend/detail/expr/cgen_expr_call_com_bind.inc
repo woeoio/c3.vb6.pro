@@ -153,8 +153,13 @@
             // 账 #196: 同一个接收者问法下的**一个实参方法**（TextHeight/TextWidth）。
             // 零实参那张表命中不了它，两条各查一次、各拼各的实参表（零实参只交句柄）。
             std::string oaFn = zaSlot ? controlOneArgMethod(zaType, tvMem) : std::string();
+            // b1004: Animation.Play 带 1..3 个可选参数（RepeatCount/StartFrame/EndFrame）。
+            // 0 参那一形由 controlZeroArgMethod 的 vb6_Anim_PlayDefaults 收尾；带参这一形
+            // 不能落进零参表（否则实参被整条丢掉），在这里按缺省值补齐后直接发。
+            bool animPlayArgs = zaSlot && zaType == FrmControlType::Animation
+                && tvMem == "play" && !node.positional.empty();
             bool slClear = !zaFn.empty();
-            if (tvSim || tbSim || dtSim || mvSim || slSim || slClear || !oaFn.empty()) {
+            if (tvSim || tbSim || dtSim || mvSim || slSim || slClear || !oaFn.empty() || animPlayArgs) {
                 isComMarker_ = false;
                 std::vector<std::string> sa;
                 for (size_t i = 0; i < node.positional.size(); i++) {
@@ -163,7 +168,12 @@
                 }
                 std::string a0 = sa.size() > 0 ? sa[0] : std::string("0");
                 std::string a1 = sa.size() > 1 ? sa[1] : std::string("0");
-                lastExpr_ = !oaFn.empty()
+                lastExpr_ = animPlayArgs
+                    ? ("vb6_Anim_Play((void*)" + zaHwnd + ", "
+                       + (sa.size() > 0 ? "(int32_t)(" + sa[0] + ")" : std::string("-1")) + ", "
+                       + (sa.size() > 1 ? "(int32_t)(" + sa[1] + ")" : std::string("0")) + ", "
+                       + (sa.size() > 2 ? "(int32_t)(" + sa[2] + ")" : std::string("-1")) + ")")
+                    : !oaFn.empty()
                     ? (oaFn + "((void*)" + zaHwnd + ", " + a0 + ")")
                     : slClear
                     ? (zaFn + "((void*)" + zaHwnd + ")")

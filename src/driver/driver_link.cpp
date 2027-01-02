@@ -72,6 +72,9 @@ static void addFormsSources(MsvcDriverOptions& opts, const std::string& rtlDir) 
     // rtl_embedded.cpp 的清单 / 这里）。少这一行的症状就是本批实测到的：
     // 解包与内嵌都对，cl 根本不编它 ⇒ LNK2019 找不到 vb6_UpDown_*。
     opts.sourceFiles.push_back(rtlDir + "/vb6forms_updown.c");
+    // b1004: Animation / FlatScrollBar 原生 RTL —— 同样第四处登记。
+    opts.sourceFiles.push_back(rtlDir + "/vb6forms_animation.c");
+    opts.sourceFiles.push_back(rtlDir + "/vb6forms_flatsb.c");
     // ai/029 C30-3: MaskEdBox —— 同样第四处登记（.rc / rtl_embedded.hpp 的 ID /
     // rtl_embedded.cpp 的清单 / 这里）。少这一行的症状：解包与内嵌都对，cl 根本不编它
     // ⇒ LNK2019 找不到 vb6_MaskEd_*（与 UpDown 那一刀同型）。

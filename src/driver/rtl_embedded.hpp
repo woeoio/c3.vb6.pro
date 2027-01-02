@@ -251,6 +251,10 @@ enum RtlResourceID {
     RTL_QUICKJS_LIBUNICODE_TABLE_H         = 272,
     RTL_VB6COM_SCRIPT_C                    = 273,
     RTL_VB6COM_ENUM_C                      = 274,   // b974: generic enumerator (NewEnumOf)
+    // b1004: MSComCtl2 Animation (SysAnimate32) / FlatScrollBar (SCROLLBAR)
+    // ⚠ id 必须与 src/driver/c3rtl.rc 的 275 / 276 对上。
+    RTL_VB6FORMS_ANIMATION_C               = 275,
+    RTL_VB6FORMS_FLATSB_C                  = 276,
     // 账 #181: 崩溃轨迹每进程只记一次的闸 (零依赖头, 见文件头注释)
     RTL_VB6RTL_CRASH_H                     = 222,
 

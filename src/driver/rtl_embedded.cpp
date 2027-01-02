@@ -188,6 +188,9 @@ static const RtlFileEntry kRtlFiles[] = {
     { RTL_VB6FORMS_WINHTTP_C,      "vb6forms_winhttp.c" },
     // b963: native MSXML object model (version-agnostic DOM/XPath/XSLT/XMLHTTP)
     { RTL_VB6FORMS_MSXML_C,        "vb6forms_msxml.c" },
+    // b1004: MSComCtl2 Animation / FlatScrollBar 原生复刻
+    { RTL_VB6FORMS_ANIMATION_C,    "vb6forms_animation.c" },
+    { RTL_VB6FORMS_FLATSB_C,       "vb6forms_flatsb.c" },
     { RTL_QUICKJS_C,                          "quickjs.c" },
     { RTL_QUICKJS_H,                          "quickjs.h" },
     { RTL_QUICKJS_ATOM_H,                     "quickjs-atom.h" },
