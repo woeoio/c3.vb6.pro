@@ -99,6 +99,8 @@ $NOT_DATE = @{
     'vb6_CLng' = 'CLng 形参是数值, 文本按 Val 折算'
     'vb6_CDbl' = 'CDbl 形参是数值, 文本按 Val 折算'
     'vb6_CCur' = 'CCur 形参是数值(货币), 文本按 Val 折算'
+    'vb6_Printer_ScaleX' = 'Printer.ScaleX 首参是长度数值(单位换算), 不是日期'
+    'vb6_Printer_ScaleY' = 'Printer.ScaleY 首参是长度数值(单位换算), 不是日期'
 }
 foreach ($m in [regex]::Matches($cm.Groups['body'].Value, '\{"(?<n>vb6_[A-Za-z0-9_]+)",\s*\{(?<p>[^}]*)\}\}')) {
     $n = $m.Groups['n'].Value

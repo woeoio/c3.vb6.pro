@@ -1785,8 +1785,8 @@ static void vb6_Printer_PaintPictureV(const VARIANT* vPic,
     if (vb6_Printer_VarPresents(vy)) y = vb6_Printer_TwipsToPx(vb6_VariantToDouble(*(const vb6_VARIANT*)vy), dpiY);
     if (vb6_Printer_VarPresents(vw)) w = vb6_Printer_TwipsToPx(vb6_VariantToDouble(*(const vb6_VARIANT*)vw), dpiX);
     if (vb6_Printer_VarPresents(vh)) h = vb6_Printer_TwipsToPx(vb6_VariantToDouble(*(const vb6_VARIANT*)vh), dpiY);
-    if (w <= 0) w = MulDiv((int)hmW, dpiX, 2540);
-    if (h <= 0) h = MulDiv((int)hmH, dpiY, 2540);
+    if (w <= 0) w = vb6_HimetricToPxOnDc((int)hmW, dpiX);
+    if (h <= 0) h = vb6_HimetricToPxOnDc((int)hmH, dpiY);
     int swHm = (int)hmW, shHm = (int)hmH;
     int sxHm = 0, syHm = (int)hmH;
     if (vb6_Printer_VarPresents(vw2)) {
