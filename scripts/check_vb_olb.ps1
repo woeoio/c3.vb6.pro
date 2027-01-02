@@ -32,6 +32,11 @@
 #      TwipsPerPixelX/Y/DriverName) + Scale custom coordinate system (Scale method,
 #      ScaleLeft/Top/Width/Height, ScaleMode read/write) + Font*/drawing/setup props,
 #      static Printer.<member> and late-bound IDispatch; fixture b996.
+#   R12 b997 remaining boundary fixes: per-slot Printer state for Printers(i) pool
+#      objects (own device/DC/job/state via printerDispInvoke slot switch), setup props
+#      -> DEVMODE + Zoom world transform, DrawStyle/FillStyle/FillColor/DrawMode
+#      consumed by PSet/Line/Circle, Font HFONT in drawing/PaintPicture, Set x = Forms
+#      -> Forms collection object; fixture b997.
 #
 # Usage: powershell -File scripts\check_vb_olb.ps1   (PASS = exit 0)
 
@@ -286,9 +291,12 @@ foreach ($d in @(
     'int32_t vb6_Printer_Orientation(void) { return g_printerOrientation; }')) {
     if (-not $rtlSystem.Contains($d)) { $bad += ('R11 vb6rtl_system.c implementation missing: ' + $d) }
 }
-foreach ($d in @('int32_t vb6_Printer_DrawGetStyle(void)','void vb6_Printer_DrawSetFillStyle(int32_t v)','int32_t vb6_Printer_DrawGetMode(void)')) {
-    if (-not $drawC.Contains($d)) { $bad += ('R11 vb6forms_draw.c draw-state getter/setter missing: ' + $d) }
+# b997: the Printer draw-state getter/setter bodies moved from vb6forms_draw.c to
+# vb6rtl_system.c (state is per Printer slot now) - same three symbols, new owner.
+foreach ($d in @('int32_t vb6_Printer_DrawGetStyle(void)','void    vb6_Printer_DrawSetFillStyle(int32_t v)','int32_t vb6_Printer_DrawGetMode(void)')) {
+    if (-not $rtlSystem.Contains($d)) { $bad += ('R11 vb6rtl_system.c draw-state getter/setter missing: ' + $d) }
 }
+if (-not $drawC.Contains('int32_t vb6_Printer_DrawGetStyle(void);')) { $bad += 'R11 vb6forms_draw.c draw-state getter declaration missing' }
 foreach ($n in @('L"Page"','L"FontCount"','L"Fonts"','L"TwipsPerPixelX"','L"TwipsPerPixelY"',
     'L"DriverName"','L"FontName"','L"FontSize"','L"FontBold"','L"FontItalic"','L"FontStrikethru"',
     'L"FontUnderline"','L"FontTransparent"','L"ScaleLeft"','L"ScaleTop"','L"ScaleWidth"',
@@ -333,9 +341,74 @@ if (-not $rt.Contains('b996_printer_props_shape')) { $bad += 'R11 Shape996 codeg
 if (-not $rt.Contains('B996-PAGE=True|True|True|True')) { $bad += 'R11 B996 expected output missing in tests/run_tests.ps1' }
 if (-not $rt.Contains('B996-DONE')) { $bad += 'R11 B996-DONE expected output missing in tests/run_tests.ps1' }
 
+# ---- R12: b997 per-slot Printer state + DEVMODE/Zoom/draw wiring + Set x = Forms ----
+foreach ($d in @(
+    'typedef struct vb6_PrinterState {',
+    'static vb6_PrinterState g_printerStates[VB6_MAX_PRINTERS + 1];',
+    'static int g_printerActSlot = 0;',
+    'static int vb6_PrinterResolveDevice(BSTR* outDev, BSTR* outPort)',
+    'static DEVMODEW* vb6_PrinterBuildDevMode(vb6_PrinterState* s, const wchar_t* dev)',
+    'DocumentPropertiesW(NULL, NULL, (LPWSTR)dev, dm, NULL, DM_OUT_BUFFER)',
+    'CreateDCW(L"WINSPOOL", dev, port, dm)',
+    'dm->dmOrientation = (short)s->orientation;',
+    'fields |= DM_ORIENTATION;',
+    'fields |= DM_PAPERSIZE;',
+    'fields |= DM_DEFAULTSOURCE;',
+    'fields |= DM_COLOR;',
+    'fields |= DM_DUPLEX;',
+    'static void vb6_PrinterApplyZoom(HDC dc)',
+    'SetWorldTransform(dc, &xf)',
+    'SetBkMode(g_printerDC, g_printerFontTransparent ? TRANSPARENT : OPAQUE)',
+    'SetTextAlign(g_printerDC, TA_LEFT | TA_RTLREADING)',
+    'void* vb6_Printer_FontHandle(void* dc)',
+    'void* vb6_Forms_Collection(void) {',
+    'static HRESULT printerDispInvokeBody(',
+    'g_printerActSlot = pidx < 0 ? 0 : (pidx + 1);',
+    'int32_t vb6_Printer_DrawGetStyle(void) { return vb6_PrinterCur()->drawStyle; }',
+    'void    vb6_Printer_DrawSetFillStyle(int32_t v) {',
+    'vb6_PrinterCur()->fillExplicit = 1;',
+    'int32_t vb6_Printer_GetFillExplicit(void) { return vb6_PrinterCur()->fillExplicit; }',
+    'if (v && s->pinnedDevice) { SysFreeString(s->pinnedDevice); s->pinnedDevice = NULL; }')) {
+    if (-not $rtlSystem.Contains($d)) { $bad += ('R12 vb6rtl_system.c missing: ' + $d) }
+}
+if ($rtlSystem.Contains('static int32_t g_prnDrawX')) { $bad += 'R12 old static Printer draw state still in vb6rtl_system.c' }
+foreach ($d in @(
+    'static int vb6_PrnRop2(int32_t mode)',
+    'case 7:  return R2_XORPEN;',
+    'case 13: return R2_COPYPEN;',
+    'static DWORD vb6_PrnPenStyle(int32_t drawStyle, int w)',
+    'case 1:  return PS_DASH;',
+    'case 2:  return PS_DOT;',
+    'case 5:  return PS_NULL;',
+    'static HBRUSH vb6_PrnFillBrush(int32_t fillStyle, int32_t fillColor)',
+    'case 0: return CreateSolidBrush(fc);',
+    'case 6: return CreateHatchBrush(HS_CROSS, fc);',
+    'case 7: return CreateHatchBrush(HS_DIAGCROSS, fc);',
+    'SetROP2(dc, vb6_PrnRop2(vb6_Printer_DrawGetMode()))',
+    'vb6_Printer_FontHandle((void*)dc)',
+    'if (vb6_Printer_GetFillExplicit()) br = vb6_PrnFillBrush(fs, fc);',
+    'else br = CreateSolidBrush(c);')) {
+    if (-not $drawC.Contains($d)) { $bad += ('R12 vb6forms_draw.c missing: ' + $d) }
+}
+if ($drawC.Contains('static int32_t g_prnDrawX')) { $bad += 'R12 old static Printer draw state still in vb6forms_draw.c' }
+if ($drawC.Contains('int32_t vb6_Printer_DrawGetStyle(void) {')) { $bad += 'R12 Printer draw getter body must live in vb6rtl_system.c (per-slot state)' }
+foreach ($d in @('void*  vb6_Forms_Collection(void);', 'void*  vb6_Printer_FontHandle(void* dc);')) {
+    if (-not $rtlBuiltinH.Contains($d)) { $bad += ('R12 vb6rtl_builtin.h declaration missing: ' + $d) }
+}
+foreach ($d in @('if (formsLower == "forms"', 'lastExpr_ = "vb6_Forms_Collection()";')) {
+    if (-not $setletCpp.Contains($d)) { $bad += ('R12 cgen_setlet.cpp Set x = Forms lowering missing: ' + $d) }
+}
+foreach ($f in @('tests\b997_printer_wiring\b997.vbp','tests\b997_printer_wiring\Mod997.bas','tests\b997_printer_wiring\Shape997.bas')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { $bad += ('R12 fixture missing: ' + $f) }
+}
+if (-not $rt.Contains('b997_printer_wiring\b997.vbp')) { $bad += 'R12 fixture vbp not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('b997_printer_wiring_shape')) { $bad += 'R12 Shape997 codegen-note not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('B997-FORMS=True|True|True|True')) { $bad += 'R12 B997 expected output missing in tests/run_tests.ps1' }
+if (-not $rt.Contains('B997-DONE')) { $bad += 'R12 B997-DONE expected output missing in tests/run_tests.ps1' }
+
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum, R9 remaining boundaries, R10 Printer optional members, R11 Printer remaining properties + Scale)"
+Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum, R9 remaining boundaries, R10 Printer optional members, R11 Printer remaining properties + Scale, R12 per-slot Printer/DEVMODE/draw wiring + Set Forms collection)"
 exit 0

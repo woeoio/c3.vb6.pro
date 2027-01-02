@@ -643,33 +643,109 @@ void vb6_Form_DrawSetWidth(void* hwnd, int32_t w) {
 }
 
 // ============================================================
-// Printer 版: 同一批方法, 走 g_printerDC。
-// 为什么不复用上面的 HWND 路径: Printer 的 DC 是全局的, 没有 HWND 可挂窗口属性,
-// 状态改存静态变量 (与 vb6_Printer_CurrentX/Y 同一套全局风格)。
+// Printer 版: 同一批方法, 走 g_printerDC (b996/b997: per-Printer-slot state).
+// 为什么不复用上面的 HWND 路径: Printer 的 DC 与绘图状态都归 Printer 槽
+// (vb6rtl_system.c 的 vb6_PrinterState, 经 DrawGet/Set 读写), 没有 HWND 可挂属性。
+// b997: DrawStyle/DrawMode/FillStyle/FillColor and Printer.Font are now consumed
+// by PSet/Line/Circle here instead of being stored-only.
 // ============================================================
 void* vb6_Printer_hDC(void);   /* vb6rtl_system.c */
+void* vb6_Printer_FontHandle(void* dc);   /* b997: current slot Printer.Font HFONT */
+int32_t vb6_Printer_DrawGetStyle(void);
+int32_t vb6_Printer_DrawGetFillStyle(void);
+int32_t vb6_Printer_DrawGetFillColor(void);
+int32_t vb6_Printer_DrawGetMode(void);
+int32_t vb6_Printer_GetFillExplicit(void);
 
-static int32_t g_prnDrawX = 0, g_prnDrawY = 0;
-static int32_t g_prnDrawFg = -1;   /* -1 = 未设 ⇒ 黑 */
-static int32_t g_prnDrawWidth = 1;
-/* b996: _Printer drawing-state properties (DrawStyle/FillStyle/FillColor/DrawMode). */
-static int32_t g_prnDrawStyle = 0;   /* vbSolid */
-static int32_t g_prnFillStyle = 1;   /* vbFSTransparent */
-static int32_t g_prnFillColor = 0;
-static int32_t g_prnDrawMode = 13;   /* vbCopyPen */
+/* b997: DrawMode (vbCopyPen..vbWhiteness) -> GDI ROP2 code. */
+static int vb6_PrnRop2(int32_t mode) {
+    switch (mode) {
+    case 1:  return R2_BLACK;
+    case 2:  return R2_NOTMERGEPEN;
+    case 3:  return R2_MASKNOTPEN;
+    case 4:  return R2_NOTCOPYPEN;
+    case 5:  return R2_MASKPENNOT;
+    case 6:  return R2_NOT;
+    case 7:  return R2_XORPEN;
+    case 8:  return R2_NOTMASKPEN;
+    case 9:  return R2_MASKPEN;
+    case 10: return R2_NOTXORPEN;
+    case 11: return R2_NOP;
+    case 12: return R2_MERGENOTPEN;
+    case 13: return R2_COPYPEN;
+    case 14: return R2_MERGEPENNOT;
+    case 15: return R2_MERGEPEN;
+    case 16: return R2_WHITE;
+    default: return R2_COPYPEN;
+    }
+}
+
+/* b997: DrawStyle (vbSolid..vbTransparent) -> GDI pen style. Wide pens only
+   support solid lines in GDI (VB6 behaves the same: >1 falls back to solid). */
+static DWORD vb6_PrnPenStyle(int32_t drawStyle, int w) {
+    if (w > 1) return PS_SOLID;
+    switch (drawStyle) {
+    case 1:  return PS_DASH;
+    case 2:  return PS_DOT;
+    case 3:  return PS_DASHDOT;
+    case 4:  return PS_DASHDOTDOT;
+    case 5:  return PS_NULL;
+    default: return PS_SOLID;
+    }
+}
+
+static HPEN vb6_PrnMakePen(COLORREF c, int w, int32_t drawStyle) {
+    return CreatePen(vb6_PrnPenStyle(drawStyle, w), w, c);
+}
+
+/* b997: FillStyle (0 solid, 1 transparent, 2..7 hatch) -> brush.
+   NULL means hollow: caller selects NULL_BRUSH and does not delete it. */
+static HBRUSH vb6_PrnFillBrush(int32_t fillStyle, int32_t fillColor) {
+    COLORREF fc = vb6_ColorToColorRef(fillColor);
+    switch (fillStyle) {
+    case 0: return CreateSolidBrush(fc);
+    case 2: return CreateHatchBrush(HS_HORIZONTAL, fc);
+    case 3: return CreateHatchBrush(HS_VERTICAL, fc);
+    case 4: return CreateHatchBrush(HS_BDIAGONAL, fc);
+    case 5: return CreateHatchBrush(HS_FDIAGONAL, fc);
+    case 6: return CreateHatchBrush(HS_CROSS, fc);
+    case 7: return CreateHatchBrush(HS_DIAGCROSS, fc);
+    default: return NULL;
+    }
+}
 
 void vb6_Printer_PSet(int32_t step, int32_t hasXY, double x, double y,
                       int32_t hasColor, int32_t color) {
     HDC dc = (HDC)vb6_Printer_hDC();
+    int cx, cy, px, py, fg, w;
+    COLORREF c;
     if (!dc) return;
-    int px = hasXY ? (int)x : g_prnDrawX;
-    int py = hasXY ? (int)y : g_prnDrawY;
-    if (step) { px += g_prnDrawX; py += g_prnDrawY; }
-    g_prnDrawX = hasXY ? px : g_prnDrawX;
-    g_prnDrawY = hasXY ? py : g_prnDrawY;
-    COLORREF c = hasColor ? vb6_ColorToColorRef(color)
-                          : (g_prnDrawFg != -1 ? vb6_ColorToColorRef(g_prnDrawFg) : RGB(0, 0, 0));
-    SetPixelV(dc, px, py, c);
+    cx = vb6_Printer_DrawGetCurrentX();
+    cy = vb6_Printer_DrawGetCurrentY();
+    px = hasXY ? (int)x : cx;
+    py = hasXY ? (int)y : cy;
+    if (step) { px += cx; py += cy; }
+    if (hasXY) {
+        vb6_Printer_DrawSetCurrentX(px);
+        vb6_Printer_DrawSetCurrentY(py);
+    }
+    fg = vb6_Printer_DrawGetForeColor();
+    c = hasColor ? vb6_ColorToColorRef(color)
+                 : (fg != -1 ? vb6_ColorToColorRef(fg) : RGB(0, 0, 0));
+    w = vb6_Printer_DrawGetWidth();
+    if (w <= 1) {
+        SetPixelV(dc, px, py, c);
+        return;
+    }
+    {
+        int oldRop = SetROP2(dc, vb6_PrnRop2(vb6_Printer_DrawGetMode()));
+        HBRUSH br = CreateSolidBrush(c);
+        HGDIOBJ ob = br ? SelectObject(dc, br) : NULL;
+        int r = w / 2;
+        Ellipse(dc, px - r, py - r, px - r + w, py - r + w);
+        if (br) { SelectObject(dc, ob); DeleteObject(br); }
+        SetROP2(dc, oldRop);
+    }
 }
 
 int32_t vb6_Printer_Point(double x, double y) {
@@ -683,23 +759,45 @@ void vb6_Printer_Line(int32_t step1, int32_t has1, double x1, double y1,
                       int32_t hasColor, int32_t color,
                       int32_t style) {
     HDC dc = (HDC)vb6_Printer_hDC();
+    int cx, cy, ax, ay, bx, by, fg, w, oldRop;
+    int32_t ds, fs, fc;
+    COLORREF c;
+    HPEN pen;
+    HGDIOBJ oldPen;
+    HFONT hf;
+    HGDIOBJ hOldF;
     if (!dc) return;
-    int ax = has1 ? (int)x1 : g_prnDrawX;
-    int ay = has1 ? (int)y1 : g_prnDrawY;
-    int bx = has2 ? (int)x2 : g_prnDrawX;
-    int by = has2 ? (int)y2 : g_prnDrawY;
-    if (step1) { ax += g_prnDrawX; ay += g_prnDrawY; }
-    if (step2) { bx += g_prnDrawX; by += g_prnDrawY; }
-    g_prnDrawX = has2 ? bx : ax;
-    g_prnDrawY = has2 ? by : ay;
-    COLORREF c = hasColor ? vb6_ColorToColorRef(color)
-                          : (g_prnDrawFg != -1 ? vb6_ColorToColorRef(g_prnDrawFg) : RGB(0, 0, 0));
-    int w = g_prnDrawWidth < 1 ? 1 : g_prnDrawWidth;
-    HPEN pen = CreatePen(PS_SOLID, w, c);
-    HGDIOBJ oldPen = pen ? SelectObject(dc, pen) : NULL;
+    cx = vb6_Printer_DrawGetCurrentX();
+    cy = vb6_Printer_DrawGetCurrentY();
+    ax = has1 ? (int)x1 : cx;
+    ay = has1 ? (int)y1 : cy;
+    bx = has2 ? (int)x2 : cx;
+    by = has2 ? (int)y2 : cy;
+    if (step1) { ax += cx; ay += cy; }
+    if (step2) { bx += cx; by += cy; }
+    vb6_Printer_DrawSetCurrentX(has2 ? bx : ax);
+    vb6_Printer_DrawSetCurrentY(has2 ? by : ay);
+    fg = vb6_Printer_DrawGetForeColor();
+    c = hasColor ? vb6_ColorToColorRef(color)
+                 : (fg != -1 ? vb6_ColorToColorRef(fg) : RGB(0, 0, 0));
+    w = vb6_Printer_DrawGetWidth();
+    ds = vb6_Printer_DrawGetStyle();
+    fs = vb6_Printer_DrawGetFillStyle();
+    fc = vb6_Printer_DrawGetFillColor();
+    oldRop = SetROP2(dc, vb6_PrnRop2(vb6_Printer_DrawGetMode()));
+    hf = (HFONT)vb6_Printer_FontHandle((void*)dc);
+    hOldF = hf ? SelectObject(dc, hf) : NULL;
+    pen = vb6_PrnMakePen(c, w, ds);
+    oldPen = pen ? SelectObject(dc, pen) : NULL;
     // style 位值与 Form 版同一张表: B=1 矩形 / C=2 椭圆 / F=4 填充。
     if (style & 0x7) {
-        HBRUSH br = (style & 0x4) ? CreateSolidBrush(c) : NULL;
+        // b997: F=4 fill uses FillStyle/FillColor once either was set; untouched
+        // Printer keeps the legacy foreground-colour solid fill.
+        HBRUSH br = NULL;
+        if (style & 0x4) {
+            if (vb6_Printer_GetFillExplicit()) br = vb6_PrnFillBrush(fs, fc);
+            else br = CreateSolidBrush(c);
+        }
         HGDIOBJ ob = br ? SelectObject(dc, br) : SelectObject(dc, GetStockObject(NULL_BRUSH));
         if (style & 0x2) Ellipse(dc, ax, ay, bx + 1, by + 1);
         else            Rectangle(dc, ax, ay, bx, by);
@@ -710,6 +808,9 @@ void vb6_Printer_Line(int32_t step1, int32_t has1, double x1, double y1,
     }
     if (oldPen) SelectObject(dc, oldPen);
     if (pen) DeleteObject(pen);
+    if (hOldF) SelectObject(dc, hOldF);
+    if (hf) DeleteObject(hf);
+    SetROP2(dc, oldRop);
 }
 
 void vb6_Printer_Circle(int32_t step, int32_t hasXY, double x, double y,
@@ -718,51 +819,56 @@ void vb6_Printer_Circle(int32_t step, int32_t hasXY, double x, double y,
                         int32_t hasEnd, double endAngle,
                         int32_t hasAspect, double aspect) {
     HDC dc = (HDC)vb6_Printer_hDC();
+    int cx, cy, ccx, ccy, fg, w, oldRop;
+    COLORREF c;
+    double ry;
+    HPEN pen;
+    HGDIOBJ oldPen;
+    HFONT hf;
+    HGDIOBJ hOldF;
     if (!dc) return;
-    int ccx = hasXY ? (int)x : g_prnDrawX;
-    int ccy = hasXY ? (int)y : g_prnDrawY;
-    if (step) { ccx += g_prnDrawX; ccy += g_prnDrawY; }
-    g_prnDrawX = ccx; g_prnDrawY = ccy;
+    cx = vb6_Printer_DrawGetCurrentX();
+    cy = vb6_Printer_DrawGetCurrentY();
+    ccx = hasXY ? (int)x : cx;
+    ccy = hasXY ? (int)y : cy;
+    if (step) { ccx += cx; ccy += cy; }
+    vb6_Printer_DrawSetCurrentX(ccx);
+    vb6_Printer_DrawSetCurrentY(ccy);
     if (radius < 0) radius = -radius;
-    COLORREF c = hasColor ? vb6_ColorToColorRef(color)
-                          : (g_prnDrawFg != -1 ? vb6_ColorToColorRef(g_prnDrawFg) : RGB(0, 0, 0));
-    int w = g_prnDrawWidth < 1 ? 1 : g_prnDrawWidth;
-    double ry = (hasAspect && aspect > 0) ? radius / aspect : radius;
-    HPEN pen = CreatePen(PS_SOLID, w, c);
-    HGDIOBJ oldPen = pen ? SelectObject(dc, pen) : NULL;
-    HGDIOBJ oldBr = SelectObject(dc, GetStockObject(NULL_BRUSH));
+    fg = vb6_Printer_DrawGetForeColor();
+    c = hasColor ? vb6_ColorToColorRef(color)
+                 : (fg != -1 ? vb6_ColorToColorRef(fg) : RGB(0, 0, 0));
+    w = vb6_Printer_DrawGetWidth();
+    ry = (hasAspect && aspect > 0) ? radius / aspect : radius;
+    oldRop = SetROP2(dc, vb6_PrnRop2(vb6_Printer_DrawGetMode()));
+    hf = (HFONT)vb6_Printer_FontHandle((void*)dc);
+    hOldF = hf ? SelectObject(dc, hf) : NULL;
+    pen = vb6_PrnMakePen(c, w, vb6_Printer_DrawGetStyle());
+    oldPen = pen ? SelectObject(dc, pen) : NULL;
     if (hasStart || hasEnd) {
         double a0 = hasStart ? startAngle : 0.0;
         double a1 = hasEnd ? endAngle : 6.283185307179586;
+        HGDIOBJ oldBr = SelectObject(dc, GetStockObject(NULL_BRUSH));
         for (int i = 0; i <= 64; i++) {
             double t = a0 + (a1 - a0) * ((double)i / 64.0);
             int px = (int)(ccx + radius * cos(t));
             int py = (int)(ccy - ry * sin(t));
             if (i == 0) MoveToEx(dc, px, py, NULL); else LineTo(dc, px, py);
         }
+        SelectObject(dc, oldBr);
     } else {
+        HBRUSH br = NULL;
+        if (vb6_Printer_GetFillExplicit())
+            br = vb6_PrnFillBrush(vb6_Printer_DrawGetFillStyle(),
+                                  vb6_Printer_DrawGetFillColor());
+        HGDIOBJ ob = br ? SelectObject(dc, br) : SelectObject(dc, GetStockObject(NULL_BRUSH));
         Ellipse(dc, (int)(ccx - radius), (int)(ccy - ry),
                 (int)(ccx + radius), (int)(ccy + ry));
+        if (br) { SelectObject(dc, ob); DeleteObject(br); }
     }
-    SelectObject(dc, oldBr);
     if (oldPen) SelectObject(dc, oldPen);
     if (pen) DeleteObject(pen);
+    if (hOldF) SelectObject(dc, hOldF);
+    if (hf) DeleteObject(hf);
+    SetROP2(dc, oldRop);
 }
-
-// Printer 绘图状态读写 (cgen 的 Printer.ForeColor / .DrawWidth / .CurrentX 会打这里)
-int32_t vb6_Printer_DrawGetCurrentX(void) { return g_prnDrawX; }
-int32_t vb6_Printer_DrawGetCurrentY(void) { return g_prnDrawY; }
-void vb6_Printer_DrawSetCurrentX(int32_t x) { g_prnDrawX = x; }
-void vb6_Printer_DrawSetCurrentY(int32_t y) { g_prnDrawY = y; }
-int32_t vb6_Printer_DrawGetForeColor(void) { return g_prnDrawFg; }
-void vb6_Printer_DrawSetForeColor(int32_t c) { g_prnDrawFg = c; }
-int32_t vb6_Printer_DrawGetWidth(void) { return g_prnDrawWidth; }
-void vb6_Printer_DrawSetWidth(int32_t w) { g_prnDrawWidth = w < 1 ? 1 : w; }
-int32_t vb6_Printer_DrawGetStyle(void) { return g_prnDrawStyle; }
-void vb6_Printer_DrawSetStyle(int32_t v) { g_prnDrawStyle = v; }
-int32_t vb6_Printer_DrawGetFillStyle(void) { return g_prnFillStyle; }
-void vb6_Printer_DrawSetFillStyle(int32_t v) { g_prnFillStyle = v; }
-int32_t vb6_Printer_DrawGetFillColor(void) { return g_prnFillColor; }
-void vb6_Printer_DrawSetFillColor(int32_t v) { g_prnFillColor = v; }
-int32_t vb6_Printer_DrawGetMode(void) { return g_prnDrawMode; }
-void vb6_Printer_DrawSetMode(int32_t v) { g_prnDrawMode = v; }

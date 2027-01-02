@@ -24,6 +24,20 @@ namespace vb6c3 {
 // 账 §42 续（F1）：控件数组元素同属对象引用那一档（`Set mCtlSlider = ucSlider1(0)`），
 // 否则读腿的默认成员折叠（ctrlDefaultReadExpr）会把它折成标量。
 void CCodeGen::emitSetObjectRhs(const ExprPtr& value, bool foldPictureCtrlDefault) {
+    /* b997: `Set x = Forms` is object context -> Forms collection IDispatch
+     * singleton (bare value `Forms` keeps its Count default member elsewhere:
+     * cgen_expr_ident_dispatch.inc emits vb6_Forms_Count() there). Shadowed
+     * locals/variants/object vars/control arrays named forms stay untouched. */
+    if (value && value->kind == ASTNodeKind::IdentifierExpr) {
+        auto& idForms = static_cast<IdentifierExpr&>(*value);
+        const std::string formsLower = Symbol::toLower(idForms.name);
+        if (formsLower == "forms"
+            && !knownLocalVars_.count(formsLower) && !knownVariantVars_.count(formsLower)
+            && !knownObjectVars_.count(formsLower) && !knownFormControls_.count(formsLower)) {
+            lastExpr_ = "vb6_Forms_Collection()";
+            return;
+        }
+    }
     const bool bareIdent = value && value->kind == ASTNodeKind::IdentifierExpr;
     bool ctrlArrElem = false;
     if (value && value->kind == ASTNodeKind::IndexOrCallExpr) {

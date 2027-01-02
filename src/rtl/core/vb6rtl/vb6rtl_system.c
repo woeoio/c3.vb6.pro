@@ -1471,30 +1471,109 @@ void vb6_Screen_SetMousePointer(int32_t pointer) {
 // ============================================================
 // P18-C: Printer 对象
 // ============================================================
-static HDC g_printerDC = NULL;
-static int g_printerCurrentX = 0;
-static int g_printerCurrentY = 0;
-static DOCINFOW g_docInfo = {0};
-static int g_printerStarted = 0;
-/* b996: _Printer coordinate system + page counter + property state. */
-static int32_t g_printerPage = 1;
-static int32_t g_printerScaleMode = 1;   /* vbTwips (VB6 default) */
-static double  g_printerScaleLeft = 0.0, g_printerScaleTop = 0.0;
-static double  g_printerScaleWidth = 0.0, g_printerScaleHeight = 0.0;
-static int32_t g_printerOrientation = 1;
-static int32_t g_printerPaperSize = 9;
-static int32_t g_printerZoom = 0;
-static int32_t g_printerPaperBin = 0;
-static int32_t g_printerColorMode = 1;
-static int32_t g_printerDuplex = 0;
-static int32_t g_printerTrackDefault = -1;  /* True */
-static int32_t g_printerRightToLeft = 0;
-/* FontTransparent is a Printer flag (not on StdFont): stored separately. */
-static int32_t g_printerFontTransparent = -1;
+// b997: per-object Printer state. Slot 0 = default `Printer` singleton; slot
+// i+1 = `Printers(i)` pool object (vb6_PrinterDisp.index >= 0). printerDispInvoke
+// switches g_printerActSlot around the call, so every vb6_Printer_* entry (and
+// the g_printer* macros below) targets the object being dispatched. Static
+// `Printer.X` always runs on slot 0 (the default printer).
+#define VB6_MAX_PRINTERS 128
+typedef struct vb6_PrinterState {
+    HDC dc;
+    int started;
+    DOCINFOW docInfo;
+    int curX;
+    int curY;
+    int32_t page;
+    int32_t scaleMode;          /* 1 = vbTwips (VB6 default) */
+    double scaleLeft, scaleTop, scaleWidth, scaleHeight;
+    int32_t orientation, paperSize, zoom, paperBin, colorMode, duplex;
+    int32_t trackDefault, rightToLeft, fontTransparent;
+    int32_t copies, printQuality;
+    vb6_ComIface_Font* font;
+    /* b997: drawing state (formerly file statics in vb6forms_draw.c) */
+    int32_t drawX, drawY, drawFg, drawWidth;
+    int32_t drawStyle, fillStyle, fillColor, drawMode;
+    int32_t fillExplicit;       /* b997: FillStyle/FillColor ever set (else legacy fill) */
+    /* b997: setup properties fed into the print job DEVMODE */
+    uint32_t setupSet;
+    int32_t zoomApplied;
+    BSTR pinnedDevice;          /* TrackDefault=False pins the first job device */
+    int inited;
+} vb6_PrinterState;
+
+#define DP_SETUP_ORIENT     0x01u
+#define DP_SETUP_PAPER      0x02u
+#define DP_SETUP_BIN        0x04u
+#define DP_SETUP_COLOR      0x08u
+#define DP_SETUP_DUPLEX     0x10u
+
+static vb6_PrinterState g_printerStates[VB6_MAX_PRINTERS + 1];
+static int g_printerActSlot = 0;
+
+static vb6_PrinterState* vb6_printerSlot(int slot) {
+    vb6_PrinterState* s = &g_printerStates[slot];
+    if (!s->inited) {
+        memset(s, 0, sizeof(*s));
+        s->inited = 1;
+        s->page = 1;
+        s->scaleMode = 1;
+        s->orientation = 1;
+        s->paperSize = 9;
+        s->colorMode = 1;
+        s->trackDefault = -1;
+        s->fontTransparent = 0;
+        s->copies = 1;
+        s->drawFg = -1;
+        s->drawWidth = 1;
+        s->drawStyle = 0;
+        s->fillStyle = 1;
+        s->fillColor = 0;
+        s->drawMode = 13;
+    }
+    return s;
+}
+static vb6_PrinterState* vb6_PrinterCur(void) { return vb6_printerSlot(g_printerActSlot); }
+
+#define g_printerDC              (vb6_PrinterCur()->dc)
+#define g_printerStarted         (vb6_PrinterCur()->started)
+#define g_docInfo                (vb6_PrinterCur()->docInfo)
+#define g_printerCurrentX        (vb6_PrinterCur()->curX)
+#define g_printerCurrentY        (vb6_PrinterCur()->curY)
+#define g_printerPage            (vb6_PrinterCur()->page)
+#define g_printerScaleMode       (vb6_PrinterCur()->scaleMode)
+#define g_printerScaleLeft       (vb6_PrinterCur()->scaleLeft)
+#define g_printerScaleTop        (vb6_PrinterCur()->scaleTop)
+#define g_printerScaleWidth      (vb6_PrinterCur()->scaleWidth)
+#define g_printerScaleHeight     (vb6_PrinterCur()->scaleHeight)
+#define g_printerOrientation     (vb6_PrinterCur()->orientation)
+#define g_printerPaperSize       (vb6_PrinterCur()->paperSize)
+#define g_printerZoom            (vb6_PrinterCur()->zoom)
+#define g_printerPaperBin        (vb6_PrinterCur()->paperBin)
+#define g_printerColorMode       (vb6_PrinterCur()->colorMode)
+#define g_printerDuplex          (vb6_PrinterCur()->duplex)
+#define g_printerTrackDefault    (vb6_PrinterCur()->trackDefault)
+#define g_printerRightToLeft     (vb6_PrinterCur()->rightToLeft)
+#define g_printerFontTransparent (vb6_PrinterCur()->fontTransparent)
+#define g_printerFont            (vb6_PrinterCur()->font)
+#define g_printerCopies          (vb6_PrinterCur()->copies)
+#define g_printerPrintQuality    (vb6_PrinterCur()->printQuality)
+
+static int vb6_PrinterResolveDevice(BSTR* outDev, BSTR* outPort);
+static DEVMODEW* vb6_PrinterBuildDevMode(vb6_PrinterState* s, const wchar_t* dev);
+static void vb6_PrinterApplyZoom(HDC dc);
 
 static void vb6_Printer_EnsureDC(void) {
     if (!g_printerDC) {
-        g_printerDC = CreateDCW(L"WINSPOOL", NULL, NULL, NULL);
+        BSTR dev = NULL, port = NULL;
+        if (vb6_PrinterResolveDevice(&dev, &port) && dev) {
+            DEVMODEW* dm = vb6_PrinterBuildDevMode(vb6_PrinterCur(), dev);
+            g_printerDC = CreateDCW(L"WINSPOOL", dev, port, dm);
+            if (!g_printerDC) g_printerDC = CreateDCW(L"WINSPOOL", dev, port, NULL);
+            if (dm) free(dm);
+        }
+        if (!g_printerDC) g_printerDC = CreateDCW(L"WINSPOOL", NULL, NULL, NULL);
+        if (dev) SysFreeString(dev);
+        if (port) SysFreeString(port);
     }
     if (g_printerDC && !g_printerStarted) {
         memset(&g_docInfo, 0, sizeof(g_docInfo));
@@ -1506,6 +1585,7 @@ static void vb6_Printer_EnsureDC(void) {
         g_printerCurrentX = 0;
         g_printerCurrentY = 0;
         g_printerPage = 1;
+        vb6_PrinterApplyZoom(g_printerDC);
     }
 }
 
@@ -1515,10 +1595,16 @@ void vb6_Printer_Print(BSTR text) {
     if (!g_printerDC) return;
     HFONT hf = vb6_Printer_FontHFont(g_printerDC);
     HGDIOBJ hOld = hf ? SelectObject(g_printerDC, hf) : NULL;
+    int oldBk = SetBkMode(g_printerDC, g_printerFontTransparent ? TRANSPARENT : OPAQUE);
+    int rtl = g_printerRightToLeft != 0;
+    DWORD oldAlign = 0;
+    if (rtl) oldAlign = SetTextAlign(g_printerDC, TA_LEFT | TA_RTLREADING);
     TextOutW(g_printerDC, g_printerCurrentX, g_printerCurrentY, text, SysStringLen(text));
     SIZE sz;
     GetTextExtentPoint32W(g_printerDC, text, SysStringLen(text), &sz);
     g_printerCurrentY += sz.cy;
+    if (rtl) SetTextAlign(g_printerDC, oldAlign);
+    SetBkMode(g_printerDC, oldBk);
     if (hOld) SelectObject(g_printerDC, hOld);
     if (hf) DeleteObject(hf);
 }
@@ -1531,6 +1617,7 @@ void vb6_Printer_EndDoc(void) {
     }
     if (g_printerDC) { DeleteDC(g_printerDC); g_printerDC = NULL; }
     g_printerPage = 1;
+    vb6_PrinterCur()->zoomApplied = 0;
 }
 
 void vb6_Printer_NewPage(void) {
@@ -1540,6 +1627,8 @@ void vb6_Printer_NewPage(void) {
         g_printerCurrentX = 0;
         g_printerCurrentY = 0;
         g_printerPage++;
+        vb6_PrinterCur()->zoomApplied = 0;
+        vb6_PrinterApplyZoom(g_printerDC);
     }
 }
 
@@ -1593,6 +1682,12 @@ void* vb6_Printers_Collection(void) {
     return vb6_Printers_Dispatch();
 }
 
+// b997: bare `Forms` in object context (`Set x = Forms`) returns the Forms
+// collection IDispatch singleton (same object as VB.Global.Forms / g.Forms).
+void* vb6_Forms_Collection(void) {
+    return vb6_Forms_Dispatch();
+}
+
 // C2224 Printer/Printers 数据属性族 (声明与理由见 vb6rtl_builtin.h)。
 // Item 结构体里的两个 BSTR 用进程级共享空串: 它们只被当**结构体字段**读
 // (vb6_BSTR_Assign 复制落地, 发码侧不把字段当 mint 回收)。
@@ -1602,13 +1697,9 @@ static BSTR vb6_prn_EmptyStr(void) {
     return s_empty;
 }
 
-static int32_t g_printerCopies = 1;        /* VB6 默认 Copies = 1 */
-static int32_t g_printerPrintQuality = 0;
-
 /* b994: 真实打印机枚举 (EnumPrintersW level 2) —— Printers.Count / Printers(i)
    的数据源。进程级缓存 (首问懒加载); 无打印机时 Count=0 (For Each 零次, 与旧口径一致).
    Printers_Item 结构体字段只被读 (vb6_BSTR_Assign 复制), 别名缓存 BSTR 安全. */
-#define VB6_MAX_PRINTERS 128
 typedef struct vb6_PrinterEntry {
     BSTR device;
     BSTR port;
@@ -1694,6 +1785,129 @@ static BSTR vb6_PrinterPortAt(int32_t index) {
     return SysAllocString(L"");
 }
 
+/* b997: device/port for the active slot. Slot 0 = default printer (TrackDefault
+   False pins the first resolved device); slot i+1 = Printers(i) enumerated device. */
+static int vb6_PrinterResolveDevice(BSTR* outDev, BSTR* outPort) {
+    *outDev = NULL;
+    *outPort = NULL;
+    vb6_PrinterState* s = vb6_PrinterCur();
+    if (g_printerActSlot < 1) {
+        if (s->trackDefault == 0 && s->pinnedDevice) {
+            *outDev = SysAllocString(s->pinnedDevice);
+            vb6_PrinterListEnsure();
+            for (int32_t i = 0; i < g_printerListCount; i++) {
+                if (g_printerList[i].device && _wcsicmp(g_printerList[i].device, s->pinnedDevice) == 0) {
+                    *outPort = SysAllocString(g_printerList[i].port ? g_printerList[i].port : L"");
+                    break;
+                }
+            }
+            return *outDev != NULL;
+        }
+        BSTR dev = vb6_PrinterDefaultName();
+        if (!dev) return 0;
+        if (s->trackDefault == 0) s->pinnedDevice = SysAllocString(dev);
+        *outDev = dev;
+        vb6_PrinterListEnsure();
+        for (int32_t i = 0; i < g_printerListCount; i++) {
+            if (g_printerList[i].device && _wcsicmp(g_printerList[i].device, dev) == 0) {
+                *outPort = SysAllocString(g_printerList[i].port ? g_printerList[i].port : L"");
+                break;
+            }
+        }
+        return 1;
+    }
+    vb6_PrinterListEnsure();
+    int32_t idx = g_printerActSlot - 1;
+    if (idx >= g_printerListCount || !g_printerList[idx].device) return 0;
+    *outDev = SysAllocString(g_printerList[idx].device);
+    *outPort = SysAllocString(g_printerList[idx].port ? g_printerList[idx].port : L"");
+    return *outDev != NULL;
+}
+
+/* b997: fold the Printer setup properties into a DEVMODE for CreateDCW so the
+   job actually prints with Orientation / PaperSize / PaperBin / ColorMode / Duplex. */
+static DEVMODEW* vb6_PrinterBuildDevMode(vb6_PrinterState* s, const wchar_t* dev) {
+    if (!dev || !*dev || !s || s->setupSet == 0) return NULL;
+    LONG sz = DocumentPropertiesW(NULL, NULL, (LPWSTR)dev, NULL, NULL, 0);
+    if (sz <= 0) return NULL;
+    DEVMODEW* dm = (DEVMODEW*)malloc((size_t)sz);
+    if (!dm) return NULL;
+    memset(dm, 0, (size_t)sz);
+    if (DocumentPropertiesW(NULL, NULL, (LPWSTR)dev, dm, NULL, DM_OUT_BUFFER) != IDOK) {
+        free(dm);
+        return NULL;
+    }
+    DWORD fields = 0;
+    if ((s->setupSet & DP_SETUP_ORIENT) && (s->orientation == 1 || s->orientation == 2)) {
+        dm->dmOrientation = (short)s->orientation;
+        fields |= DM_ORIENTATION;
+    }
+    if ((s->setupSet & DP_SETUP_PAPER) && s->paperSize > 0) {
+        dm->dmPaperSize = (short)s->paperSize;
+        fields |= DM_PAPERSIZE;
+    }
+    if ((s->setupSet & DP_SETUP_BIN) && s->paperBin > 0) {
+        dm->dmDefaultSource = (short)s->paperBin;
+        fields |= DM_DEFAULTSOURCE;
+    }
+    if ((s->setupSet & DP_SETUP_COLOR) && (s->colorMode == 1 || s->colorMode == 2)) {
+        dm->dmColor = (s->colorMode == 1) ? DMCOLOR_MONOCHROME : DMCOLOR_COLOR;
+        fields |= DM_COLOR;
+    }
+    if ((s->setupSet & DP_SETUP_DUPLEX) && s->duplex >= 1 && s->duplex <= 3) {
+        dm->dmDuplex = (short)s->duplex;
+        fields |= DM_DUPLEX;
+    }
+    if (fields == 0) {
+        free(dm);
+        return NULL;
+    }
+    dm->dmFields |= fields;
+    return dm;
+}
+
+/* b997: Printer.Zoom percent -> world transform scale on the job DC. */
+static void vb6_PrinterApplyZoom(HDC dc) {
+    vb6_PrinterState* s;
+    XFORM xf;
+    int32_t z;
+    if (!dc) return;
+    s = vb6_PrinterCur();
+    z = s->zoom;
+    memset(&xf, 0, sizeof(xf));
+    if (z > 0 && z != 100) {
+        xf.eM11 = (FLOAT)z / 100.0f;
+        xf.eM22 = (FLOAT)z / 100.0f;
+        if (SetGraphicsMode(dc, GM_ADVANCED)) {
+            if (SetWorldTransform(dc, &xf)) s->zoomApplied = 1;
+        }
+        return;
+    }
+    if (s->zoomApplied) {
+        xf.eM11 = 1.0f;
+        xf.eM22 = 1.0f;
+        if (SetGraphicsMode(dc, GM_ADVANCED)) SetWorldTransform(dc, &xf);
+        s->zoomApplied = 0;
+    }
+}
+
+/* b997: temporary DC for read-only metrics when no job DC exists yet (never
+   StartDoc: measuring/enumerating must not enqueue a spool job). */
+static HDC vb6_PrinterTempDC(void) {
+    HDC dc = NULL;
+    BSTR dev = NULL, port = NULL;
+    if (g_printerDC) return NULL;
+    if (vb6_PrinterResolveDevice(&dev, &port) && dev) {
+        DEVMODEW* dm = vb6_PrinterBuildDevMode(vb6_PrinterCur(), dev);
+        dc = CreateDCW(L"WINSPOOL", dev, port, dm);
+        if (dm) free(dm);
+    }
+    if (!dc) dc = CreateDCW(L"WINSPOOL", NULL, NULL, NULL);
+    if (dev) SysFreeString(dev);
+    if (port) SysFreeString(port);
+    return dc;
+}
+
 int32_t vb6_Printers_Count(void) {
     vb6_PrinterListEnsure();
     return g_printerListCount;
@@ -1754,7 +1968,7 @@ static int vb6_Printer_MeasureText(BSTR text, int wantWidth) {
     HDC dc = g_printerDC;
     int ownDc = 0;
     if (!dc) {
-        dc = CreateDCW(L"WINSPOOL", NULL, NULL, NULL);
+        dc = vb6_PrinterTempDC();
         if (!dc) return 0;
         ownDc = 1;
     }
@@ -1803,6 +2017,8 @@ static void vb6_Printer_PaintPictureV(const VARIANT* vPic,
     vb6_Printer_EnsureDC();
     HDC dc = g_printerDC;
     if (!dc) { pPic->lpVtbl->Release(pPic); return; }
+    HFONT hf = vb6_Printer_FontHFont(dc);
+    HGDIOBJ hOldF = hf ? SelectObject(dc, hf) : NULL;
     int dpiX = GetDeviceCaps(dc, LOGPIXELSX); if (dpiX <= 0) dpiX = 96;
     int dpiY = GetDeviceCaps(dc, LOGPIXELSY); if (dpiY <= 0) dpiY = 96;
     OLE_XSIZE_HIMETRIC hmW = 0;
@@ -1831,6 +2047,8 @@ static void vb6_Printer_PaintPictureV(const VARIANT* vPic,
     pPic->lpVtbl->Render(pPic, dc, x, y, w, h,
                          (OLE_XPOS_HIMETRIC)sxHm, (OLE_YPOS_HIMETRIC)syHm,
                          (OLE_XSIZE_HIMETRIC)swHm, (OLE_YSIZE_HIMETRIC)(-shHm), NULL);
+    if (hOldF) SelectObject(dc, hOldF);
+    if (hf) DeleteObject(hf);
     pPic->lpVtbl->Release(pPic);
 }
 void vb6_Printer_PaintPictureAt(int argc, void** argv) {
@@ -1847,7 +2065,7 @@ static int32_t vb6_Printer_PaperTwips(int vert) {
     int owned = 0;
     HDC dc = g_printerDC;
     if (!dc) {
-        dc = CreateDCW(L"WINSPOOL", NULL, NULL, NULL);
+        dc = vb6_PrinterTempDC();
         if (dc) owned = 1;
     }
     if (!dc) return 0;
@@ -1923,7 +2141,7 @@ static double vb6_Printer_TwipsPerPixel(int vert) {
     int owned = 0;
     HDC dc = g_printerDC;
     if (!dc) {
-        dc = CreateDCW(L"WINSPOOL", NULL, NULL, NULL);
+        dc = vb6_PrinterTempDC();
         if (dc) owned = 1;
     }
     int dpi = dc ? GetDeviceCaps(dc, vert ? LOGPIXELSY : LOGPIXELSX) : 0;
@@ -1957,7 +2175,7 @@ static void vb6_PrinterFontsEnsure(void) {
     HDC dc = g_printerDC;
     int owned = 0;
     if (!dc) {
-        dc = CreateDCW(L"WINSPOOL", NULL, NULL, NULL);
+        dc = vb6_PrinterTempDC();
         if (dc) owned = 1;
     }
     if (!dc) return;
@@ -2004,7 +2222,6 @@ extern void  vb6_UC_FontAssign(void* dst, void* src);
 extern int32_t vb6_UC_IsFont(const void* p);
 extern vb6_ComIface_Font* vb6_uc_fontOf(void* p);
 
-static vb6_ComIface_Font* g_printerFont = NULL;
 static vb6_ComIface_Font* vb6_Printer_FontState(void) {
     if (!g_printerFont) g_printerFont = (vb6_ComIface_Font*)vb6_UC_NewFont();
     return g_printerFont;
@@ -2084,31 +2301,77 @@ static HFONT vb6_Printer_FontHFont(HDC dc) {
     return CreateFontIndirectW(&lf);
 }
 
-/* Drawing state properties (DrawStyle/FillStyle/FillColor/DrawMode) -> vb6forms_draw.c */
-int32_t vb6_Printer_DrawGetStyle(void);
-void    vb6_Printer_DrawSetStyle(int32_t v);
-int32_t vb6_Printer_DrawGetFillStyle(void);
-void    vb6_Printer_DrawSetFillStyle(int32_t v);
-int32_t vb6_Printer_DrawGetFillColor(void);
-void    vb6_Printer_DrawSetFillColor(int32_t v);
-int32_t vb6_Printer_DrawGetMode(void);
-void    vb6_Printer_DrawSetMode(int32_t v);
+/* b997: HFONT handle helper shared with vb6forms_draw.c (Line/Circle/PSet) and
+   PaintPicture so Printer.Font also applies to the non-text drawing paths. */
+void* vb6_Printer_FontHandle(void* dc) {
+    return (void*)vb6_Printer_FontHFont((HDC)dc);
+}
 
-/* Printer setup properties (stored state). */
+/* b997: Printer drawing-state accessors (formerly statics in vb6forms_draw.c) —
+   now stored per Printer slot so Printers(i) objects keep their own pen state. */
+int32_t vb6_Printer_DrawGetCurrentX(void) { return vb6_PrinterCur()->drawX; }
+int32_t vb6_Printer_DrawGetCurrentY(void) { return vb6_PrinterCur()->drawY; }
+void    vb6_Printer_DrawSetCurrentX(int32_t x) { vb6_PrinterCur()->drawX = x; }
+void    vb6_Printer_DrawSetCurrentY(int32_t y) { vb6_PrinterCur()->drawY = y; }
+int32_t vb6_Printer_DrawGetForeColor(void) { return vb6_PrinterCur()->drawFg; }
+void    vb6_Printer_DrawSetForeColor(int32_t c) { vb6_PrinterCur()->drawFg = c; }
+int32_t vb6_Printer_DrawGetWidth(void) { return vb6_PrinterCur()->drawWidth; }
+void    vb6_Printer_DrawSetWidth(int32_t w) { vb6_PrinterCur()->drawWidth = w < 1 ? 1 : w; }
+int32_t vb6_Printer_DrawGetStyle(void) { return vb6_PrinterCur()->drawStyle; }
+void    vb6_Printer_DrawSetStyle(int32_t v) { vb6_PrinterCur()->drawStyle = v; }
+int32_t vb6_Printer_DrawGetFillStyle(void) { return vb6_PrinterCur()->fillStyle; }
+void    vb6_Printer_DrawSetFillStyle(int32_t v) {
+    vb6_PrinterCur()->fillStyle = v;
+    vb6_PrinterCur()->fillExplicit = 1;
+}
+int32_t vb6_Printer_DrawGetFillColor(void) { return vb6_PrinterCur()->fillColor; }
+void    vb6_Printer_DrawSetFillColor(int32_t v) {
+    vb6_PrinterCur()->fillColor = v;
+    vb6_PrinterCur()->fillExplicit = 1;
+}
+/* b997: whether FillStyle/FillColor were ever set; untouched Printer keeps the
+   legacy FillColor-unset brush (Line BF fills with the line colour, Circle hollow). */
+int32_t vb6_Printer_GetFillExplicit(void) { return vb6_PrinterCur()->fillExplicit; }
+int32_t vb6_Printer_DrawGetMode(void) { return vb6_PrinterCur()->drawMode; }
+void    vb6_Printer_DrawSetMode(int32_t v) { vb6_PrinterCur()->drawMode = v; }
+
+/* Printer setup properties (stored state + b997 DEVMODE dirty bits / Zoom / TrackDefault). */
 int32_t vb6_Printer_Orientation(void) { return g_printerOrientation; }
-void vb6_Printer_SetOrientation(int32_t v) { if (v) g_printerOrientation = v; }
+void vb6_Printer_SetOrientation(int32_t v) {
+    if (v == 1 || v == 2) { g_printerOrientation = v; vb6_PrinterCur()->setupSet |= DP_SETUP_ORIENT; }
+}
 int32_t vb6_Printer_PaperSize(void) { return g_printerPaperSize; }
-void vb6_Printer_SetPaperSize(int32_t v) { if (v) g_printerPaperSize = v; }
+void vb6_Printer_SetPaperSize(int32_t v) {
+    if (v > 0) { g_printerPaperSize = v; vb6_PrinterCur()->setupSet |= DP_SETUP_PAPER; }
+}
 int32_t vb6_Printer_Zoom(void) { return g_printerZoom; }
-void vb6_Printer_SetZoom(int32_t v) { g_printerZoom = v; }
+void vb6_Printer_SetZoom(int32_t v) {
+    g_printerZoom = v;
+    if (g_printerStarted && g_printerDC) vb6_PrinterApplyZoom(g_printerDC);
+    else vb6_PrinterCur()->zoomApplied = 0;
+}
 int32_t vb6_Printer_PaperBin(void) { return g_printerPaperBin; }
-void vb6_Printer_SetPaperBin(int32_t v) { g_printerPaperBin = v; }
+void vb6_Printer_SetPaperBin(int32_t v) {
+    g_printerPaperBin = v;
+    if (v > 0) vb6_PrinterCur()->setupSet |= DP_SETUP_BIN;
+    else vb6_PrinterCur()->setupSet &= ~DP_SETUP_BIN;
+}
 int32_t vb6_Printer_ColorMode(void) { return g_printerColorMode; }
-void vb6_Printer_SetColorMode(int32_t v) { if (v) g_printerColorMode = v; }
+void vb6_Printer_SetColorMode(int32_t v) {
+    if (v == 1 || v == 2) { g_printerColorMode = v; vb6_PrinterCur()->setupSet |= DP_SETUP_COLOR; }
+}
 int32_t vb6_Printer_Duplex(void) { return g_printerDuplex; }
-void vb6_Printer_SetDuplex(int32_t v) { g_printerDuplex = v; }
+void vb6_Printer_SetDuplex(int32_t v) {
+    g_printerDuplex = v;
+    if (v >= 1 && v <= 3) vb6_PrinterCur()->setupSet |= DP_SETUP_DUPLEX;
+    else vb6_PrinterCur()->setupSet &= ~DP_SETUP_DUPLEX;
+}
 int32_t vb6_Printer_TrackDefault(void) { return g_printerTrackDefault; }
-void vb6_Printer_SetTrackDefault(int32_t v) { g_printerTrackDefault = v ? -1 : 0; }
+void vb6_Printer_SetTrackDefault(int32_t v) {
+    vb6_PrinterState* s = vb6_PrinterCur();
+    s->trackDefault = v ? -1 : 0;
+    if (v && s->pinnedDevice) { SysFreeString(s->pinnedDevice); s->pinnedDevice = NULL; }
+}
 int32_t vb6_Printer_RightToLeft(void) { return g_printerRightToLeft; }
 void vb6_Printer_SetRightToLeft(int32_t v) { g_printerRightToLeft = v ? -1 : 0; }
 
@@ -2523,8 +2786,8 @@ static const wchar_t* const kPrinterDispNames[] = {
     L"Duplex", L"TrackDefault", L"Font", L"RightToLeft", L"Scale"
 };
 
-static HRESULT printerDispInvoke(void* self, DISPID id, WORD wFlags,
-                                 DISPPARAMS* pdp, VARIANT* out) {
+static HRESULT printerDispInvokeBody(void* self, DISPID id, WORD wFlags,
+                                     DISPPARAMS* pdp, VARIANT* out) {
     /* b994: self 是 vb6_PrinterDisp.base; index 决定 DeviceName/Port 取哪枚打印机 */
     int32_t pidx = ((vb6_PrinterDisp*)self)->index;
     if (vb6_ndIsPut(wFlags)) {
@@ -2763,6 +3026,20 @@ static HRESULT printerDispInvoke(void* self, DISPID id, WORD wFlags,
     default:
         return DISP_E_MEMBERNOTFOUND;
     }
+}
+
+/* b997: switch the active printer slot to the dispatched object's slot so
+   Printers(i) pool objects drive their own device/job/state; static Printer
+   always runs on slot 0. */
+static HRESULT printerDispInvoke(void* self, DISPID id, WORD wFlags,
+                                 DISPPARAMS* pdp, VARIANT* out) {
+    int32_t pidx = ((vb6_PrinterDisp*)self)->index;
+    int prev = g_printerActSlot;
+    HRESULT hr;
+    g_printerActSlot = pidx < 0 ? 0 : (pidx + 1);
+    hr = printerDispInvokeBody(self, id, wFlags, pdp, out);
+    g_printerActSlot = prev;
+    return hr;
 }
 
 static vb6_PrinterDisp g_printerDisp = {

@@ -9102,6 +9102,33 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         'vb6_Printer_Object().Zoom',
         'vb6_ComCall(Printer, L"Scale"'
     )
+    # b997: remaining Printer boundaries (ai/120 section 10) - per-slot Printer state for
+    # Printers(i) pool objects (own device/DC/job/props), setup props -> DEVMODE + Zoom
+    # transform, DrawStyle/FillStyle/FillColor/DrawMode consumed by PSet/Line/Circle,
+    # Printer.Font HFONT in drawing/PaintPicture, Set x = Forms -> Forms collection object.
+    $b997Expected = @(
+        "B997-FORMS=True|True|True|True",
+        "B997-POOL=True",
+        "B997-WIRE=True",
+        "B997-LATE=True|True|True",
+        "B997-DONE"
+    )
+    Test-Vbp 'b997_printer_wiring' "$Tests\b997_printer_wiring\b997.vbp" $b997Expected
+    Test-Vbp 'b997_printer_wiring_x86' "$Tests\b997_printer_wiring\b997.vbp" $b997Expected -Arch "x86"
+    Test-CodegenNote "b997_printer_wiring_shape" @("$Tests\b997_printer_wiring\Shape997.bas") @(
+        'vb6_Forms_Collection()',
+        'vb6_Printer_SetOrientation((int32_t)(2));',
+        'vb6_Printer_SetZoom((int32_t)(50));',
+        'vb6_Printer_Line(0, 1, 0, 0, 0, 1, 100, 100, 1, 255, 5);',
+        'vb6_Printer_Circle(0, 1, 50, 50, 10, 0, 0, 0, 0, 0, 0, 0, 0);',
+        'vb6_Printer_PSet(0, 1, 5, 5, 0, 0);',
+        'L"Print"',
+        'L"KillDoc"'
+    ) @(
+        'vb6_Forms_Count()',
+        'vb6_Printer_Object().Orientation',
+        'vb6_Printer_Object().Line'
+    )
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204

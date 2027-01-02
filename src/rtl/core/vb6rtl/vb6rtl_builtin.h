@@ -724,6 +724,10 @@ void*  vb6_Screen_Object(void);
 extern void* vb6_Screen_MouseIcon;         // Fix <vbeclipse>: Screen.MouseIcon 读写槽
 void*  vb6_Printer_hDC(void);
 void*  vb6_Printers_Collection(void);
+// b997: bare `Forms` in object context (`Set x = Forms`) -> Forms IDispatch singleton.
+void*  vb6_Forms_Collection(void);
+// b997: HFONT for the active Printer slot's Font (shared with vb6forms_draw.c).
+void*  vb6_Printer_FontHandle(void* dc);
 
 // C2224 Printer/Printers 数据属性族 (PhotoDemon Printing.bas / File_PrintXP.frm):
 //   VB6 里 `Printers(i)` 返回 Printer 对象, `.DeviceName`/`.Port`/`.Copies`/
