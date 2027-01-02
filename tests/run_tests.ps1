@@ -9164,7 +9164,7 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     # b999: Zoom 层三条残留收口 —— 8 档 LRU 多档缓存、SSE2 双线性交互预览与
     # GDI+ 缺失时的 SSE2 Catmull-Rom 高质量软件回落、同一 IPicture 底层像素就地
     # 修改的指纹重解码。判据全部 DPI 无关（只钉 hit/lru/sse/redec 与质量档）。
-    Copy-Item -Force "$Tests999_zoom_cache_siged999.bmp" "$OutDired999.bmp" | Out-Null
+    Copy-Item -Force "$Tests\b999_zoom_cache_sig\red999.bmp" "$OutDir\red999.bmp" | Out-Null
     $b999Expected = @(
         "B999-DONE",
         " q=2 scroll=8,4 ref=1 hit=0 lru=1/8",
