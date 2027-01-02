@@ -216,6 +216,10 @@ inline const OwnedTempConsumes* ownedTempConsumes() {
         { "vb6_VarConcatNullV",  2, '0' },
         { "vb6_VarConcatNullV",  3, '0' },
         { "vb6_VariantAssign",   0, '0' },
+        // b992: VB.Global 晚绑定 Screen/Printer/Forms/Printers 的字符串属性 (DeviceName/Port)
+        // 把新造的 BSTR 交入结果槽: out 为空时就地释放, 非空时所有权转移进 VARIANT。
+        // 普查从 RTL 实读得到这一格, 不登记就 K13d。
+        { "vb6_ndSetBstr", 1, '1' },
         { nullptr, 0, '0' },    // 空哨兵：遍历靠它收尾
     };
     return kConsumes;

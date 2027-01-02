@@ -567,6 +567,7 @@ vb6_LikeX|0	1	vb6_BSTR_Free	source
 vb6_LikeX|1	1	vb6_BSTR_Free	pattern
 vb6_LSetFree|0	0	vb6_BSTR_Free	str
 vb6_MidSetV|0	0	vb6_VariantClear	target
+vb6_ndSetBstr|1	1	SysFreeString	s
 vb6_StrFromNumText|0	0	SysFreeString	num
 vb6_VarConcatNullV|2	0	vb6_BSTR_Free	sa
 vb6_VarConcatNullV|3	0	vb6_BSTR_Free	sb
