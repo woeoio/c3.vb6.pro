@@ -9133,6 +9133,34 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         'vb6_Printer_Object().Orientation',
         'vb6_Printer_Object().Line'
     )
+    # b998: remaining Printer/image bounds - per-device Fonts/FontCount cache,
+    # IPicture Zoom raster layer (master DIB + resampled cache + 150ms refine +
+    # nearest integer zoom + scroll offset), wide-pen DrawStyle dashed self-draw.
+    Copy-Item -Force "$Tests\b998_zoom_fonts_dash\red998.bmp" "$OutDir\red998.bmp" | Out-Null
+    $b998Expected = @(
+        "B998-FCNT=True",
+        "B998-FDEV=True",
+        "B998-FOOB=True",
+        "[C3_FONT]",
+        " reused=1",
+        "[C3_ZOOM] master=16x16 bpp=32 cache=80x80 q=3 scroll=8,4 ref=1",
+        "[C3_ZOOM] master=16x16 bpp=32 cache=125x80 q=0 scroll=8,4 ref=1",
+        "[C3_ZOOM] master=16x16 bpp=32 cache=138x80 q=0 scroll=8,4 ref=1",
+        "[C3_ZOOM] master=16x16 bpp=32 cache=138x80 q=2 scroll=8,4 ref=1",
+        "B998-DONE"
+    )
+    $b998Env = 'C3_NO_PRINT_DIALOG=1;C3_ZOOM_TRACE=1;C3_FONT_TRACE=1;C3_ZOOM_SCROLL=8,4'
+    Test-Vbp 'b998_zoom_fonts_dash' "$Tests\b998_zoom_fonts_dash\b998.vbp" $b998Expected -Env $b998Env
+    Test-Vbp 'b998_zoom_fonts_dash_x86' "$Tests\b998_zoom_fonts_dash\b998.vbp" $b998Expected -Arch "x86" -Env $b998Env
+    Test-CodegenNote "b998_zoom_fonts_dash_shape" @("$Tests\b998_zoom_fonts_dash\Shape998.bas") @(
+        'vb6_Printer_DrawSetWidth((int32_t)(3));',
+        'vb6_Printer_DrawSetStyle((int32_t)(1));',
+        'vb6_Printer_Line(',
+        'vb6_Printer_Circle(',
+        'L"DrawStyle"'
+    ) @(
+        'vb6_ComCall(Printer, L"Line"'
+    )
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204

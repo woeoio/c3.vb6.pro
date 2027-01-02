@@ -2170,44 +2170,106 @@ static double vb6_Printer_TwipsPerPixel(int vert) {
 float vb6_Printer_TwipsPerPixelX(void) { return (float)vb6_Printer_TwipsPerPixel(0); }
 float vb6_Printer_TwipsPerPixelY(void) { return (float)vb6_Printer_TwipsPerPixel(1); }
 
-/* Read-only FontCount / Fonts(index): enumerate printer font families once. */
+/* Read-only FontCount / Fonts(index): b998 - font-family enumeration is cached
+   PER DEVICE (not process-wide). Printers(i) slots and the default Printer may
+   point at different drivers, so the first queried device must never decide the
+   font list for all slots. Key = resolved device name of the active slot. */
 #define VB6_MAX_PRINTER_FONTS 512
-static BSTR g_printerFontNames[VB6_MAX_PRINTER_FONTS];
-static int32_t g_printerFontNameCount = -1;
+#define VB6_MAX_FONT_CACHES   32
+typedef struct vb6_PrinterFontCache {
+    wchar_t dev[256];
+    BSTR names[VB6_MAX_PRINTER_FONTS];
+    int32_t count;              /* -1 = unused slot */
+} vb6_PrinterFontCache;
+static vb6_PrinterFontCache g_printerFontCaches[VB6_MAX_FONT_CACHES];
+static vb6_PrinterFontCache* g_printerFontEnumTarget = NULL;
+
+static void vb6_PrinterFontCacheFree(vb6_PrinterFontCache* c) {
+    if (!c) return;
+    for (int32_t i = 0; i < c->count; i++) {
+        if (c->names[i]) { SysFreeString(c->names[i]); c->names[i] = NULL; }
+    }
+    c->count = -1;
+    c->dev[0] = 0;
+}
+
 static int CALLBACK vb6_PrinterFontEnumProc(const LOGFONTW* lf, const TEXTMETRICW* tm,
                                             DWORD type, LPARAM lp) {
     (void)tm; (void)type; (void)lp;
-    if (!lf || !lf->lfFaceName[0]) return 1;
+    vb6_PrinterFontCache* c = g_printerFontEnumTarget;
+    if (!c || !lf || !lf->lfFaceName[0]) return 1;
     if (lf->lfFaceName[0] == L'@') return 1;
-    for (int32_t i = 0; i < g_printerFontNameCount; i++) {
-        if (g_printerFontNames[i] && _wcsicmp(g_printerFontNames[i], lf->lfFaceName) == 0) return 1;
+    for (int32_t i = 0; i < c->count; i++) {
+        if (c->names[i] && _wcsicmp(c->names[i], lf->lfFaceName) == 0) return 1;
     }
-    if (g_printerFontNameCount < VB6_MAX_PRINTER_FONTS) {
-        g_printerFontNames[g_printerFontNameCount++] = SysAllocString(lf->lfFaceName);
+    if (c->count < VB6_MAX_PRINTER_FONTS) {
+        c->names[c->count++] = SysAllocString(lf->lfFaceName);
     }
     return 1;
 }
-static void vb6_PrinterFontsEnsure(void) {
-    if (g_printerFontNameCount >= 0) return;
-    g_printerFontNameCount = 0;
+
+static int g_printerFontCachesInited = 0;
+static int g_printerFontCacheHit = 0;
+static vb6_PrinterFontCache* vb6_PrinterFontsEnsure(const wchar_t* dev) {
+    if (!g_printerFontCachesInited) {
+        g_printerFontCachesInited = 1;
+        for (int i = 0; i < VB6_MAX_FONT_CACHES; i++) g_printerFontCaches[i].count = -1;
+    }
+    const wchar_t* key = dev ? dev : L"";
+    g_printerFontCacheHit = 0;
+    for (int i = 0; i < VB6_MAX_FONT_CACHES; i++) {
+        if (g_printerFontCaches[i].count >= 0
+            && _wcsicmp(g_printerFontCaches[i].dev, key) == 0) {
+            g_printerFontCacheHit = 1;
+            return &g_printerFontCaches[i];
+        }
+    }
+    /* Take a free slot, else recycle the last entry. */
+    vb6_PrinterFontCache* c = NULL;
+    for (int i = 0; i < VB6_MAX_FONT_CACHES; i++) {
+        if (g_printerFontCaches[i].count < 0) { c = &g_printerFontCaches[i]; break; }
+    }
+    if (!c) { c = &g_printerFontCaches[VB6_MAX_FONT_CACHES - 1]; vb6_PrinterFontCacheFree(c); }
+    wcsncpy(c->dev, key, 255);
+    c->dev[255] = 0;
+    c->count = 0;
     HDC dc = g_printerDC;
     int owned = 0;
     if (!dc) {
         dc = vb6_PrinterTempDC();
         if (dc) owned = 1;
     }
-    if (!dc) return;
-    LOGFONTW lf;
-    memset(&lf, 0, sizeof(lf));
-    lf.lfCharSet = DEFAULT_CHARSET;
-    EnumFontFamiliesExW(dc, &lf, vb6_PrinterFontEnumProc, 0, 0);
-    if (owned) DeleteDC(dc);
+    if (dc) {
+        LOGFONTW lf;
+        memset(&lf, 0, sizeof(lf));
+        lf.lfCharSet = DEFAULT_CHARSET;
+        g_printerFontEnumTarget = c;
+        EnumFontFamiliesExW(dc, &lf, vb6_PrinterFontEnumProc, 0, 0);
+        g_printerFontEnumTarget = NULL;
+        if (owned) DeleteDC(dc);
+    }
+    return c;
 }
-int32_t vb6_Printer_FontCount(void) { vb6_PrinterFontsEnsure(); return g_printerFontNameCount; }
+
+static vb6_PrinterFontCache* vb6_PrinterFontsForCur(void) {
+    BSTR dev = NULL, port = NULL;
+    unsigned keyHash = 0;
+    vb6_PrinterResolveDevice(&dev, &port);
+    const wchar_t* key = dev ? (const wchar_t*)dev : L"";
+    for (const wchar_t* p = key; *p; p++) keyHash = keyHash * 131u + (unsigned)*p;
+    vb6_PrinterFontCache* c = vb6_PrinterFontsEnsure(key);
+    if (getenv("C3_FONT_TRACE"))
+        printf("[C3_FONT] keyHash=%u count=%d reused=%d\n",
+               keyHash, (int)c->count, g_printerFontCacheHit);
+    if (dev) SysFreeString(dev);
+    if (port) SysFreeString(port);
+    return c;
+}
+int32_t vb6_Printer_FontCount(void) { return vb6_PrinterFontsForCur()->count; }
 BSTR vb6_Printer_Fonts(int32_t index) {
-    vb6_PrinterFontsEnsure();
-    if (index < 0 || index >= g_printerFontNameCount) return SysAllocString(L"");
-    return SysAllocString(g_printerFontNames[index] ? g_printerFontNames[index] : L"");
+    vb6_PrinterFontCache* c = vb6_PrinterFontsForCur();
+    if (index < 0 || index >= c->count) return SysAllocString(L"");
+    return SysAllocString(c->names[index] ? c->names[index] : L"");
 }
 
 /* Read-only DriverName: from the cached EnumPrintersW DRIVER_INFO_2 table. */

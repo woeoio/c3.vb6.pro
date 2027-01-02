@@ -1157,6 +1157,20 @@ int32_t vb6_InStrVar(int32_t start, BSTR haystack, vb6_VARIANT needle);
     default: vb6_InStrC)((start), (haystack), (needle), (compare))
 #endif
 
+// b998: Zoom raster layer (get_Type split; bitmap/icon master DIB + resampled
+// cache; 150ms interactive refinement; metafile/printer DC stay on Render).
+void vb6_ZoomInvalidate(void* hwnd);
+void vb6_ZoomRefine(void* hwnd);
+int  vb6_ZoomRenderPicture(void* hwnd, void* dc, void* pic, int dstX, int dstY,
+                           int dstW, int dstH, int srcX, int srcY, int srcW, int srcH,
+                           int useScroll);
+void   vb6_ZoomSetScroll(void* hwnd, int32_t x, int32_t y);
+int32_t vb6_ZoomQuality(void* hwnd);
+int32_t vb6_ZoomMasterWidth(void* hwnd);
+int32_t vb6_ZoomMasterHeight(void* hwnd);
+int32_t vb6_ZoomMasterBpp(void* hwnd);
+int32_t vb6_ZoomCacheWidth(void* hwnd);
+int32_t vb6_ZoomCacheHeight(void* hwnd);
 #ifdef __cplusplus
 }
 #endif

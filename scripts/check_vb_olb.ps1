@@ -37,6 +37,11 @@
 #      -> DEVMODE + Zoom world transform, DrawStyle/FillStyle/FillColor/DrawMode
 #      consumed by PSet/Line/Circle, Font HFONT in drawing/PaintPicture, Set x = Forms
 #      -> Forms collection object; fixture b997.
+#   R13 b998 remaining bounds: per-device Printer Fonts/FontCount cache,
+#      IPicture Zoom raster layer (get_Type split, master 32bpp DIB, resampled
+#      cache, HALFTONE/GDI+ Bicubic/nearest, 150ms refine, scroll offset,
+#      metafile + printer DC exceptions), wide-pen DrawStyle dashed self-draw;
+#      fixture b998.
 #
 # Usage: powershell -File scripts\check_vb_olb.ps1   (PASS = exit 0)
 
@@ -87,6 +92,7 @@ $setletCpp = Read-Text 'src\backend\stmt\cgen_setlet.cpp'
 $classFallbackInc = Read-Text 'src\backend\detail\expr\cgen_expr_member_class_fallback.inc'
 $withmInc = Read-Text 'src\backend\detail\expr\cgen_expr_call_callee_withm.inc'
 $drawC = Read-Text 'src\rtl\core\vb6forms\vb6forms_draw.c'
+$picProp = Read-Text 'src\rtl\core\vb6forms\vb6forms_picture_prop.c'
 
 # ---- R1: member authority ----
 $wantMembers = @('load','unload','app','screen','clipboard','printer','printers',
@@ -410,9 +416,58 @@ if (-not $rt.Contains('B997-FORMS=True|True|True|True')) { $bad += 'R12 B997 exp
 if (-not $rt.Contains('B997-DONE')) { $bad += 'R12 B997-DONE expected output missing in tests/run_tests.ps1' }
 if (-not $rt.Contains('$env:C3_NO_PRINT_DIALOG = "1"')) { $bad += 'R12 run_tests.ps1 must export C3_NO_PRINT_DIALOG=1 (virtual prompt printers)' }
 
+# ---- R13: b998 per-device font cache + Zoom raster layer + wide dashed pen ----
+foreach ($d in @(
+    'typedef struct vb6_PrinterFontCache {',
+    'static vb6_PrinterFontCache g_printerFontCaches[VB6_MAX_FONT_CACHES];',
+    'static int g_printerFontCacheHit = 0;',
+    'static int CALLBACK vb6_PrinterFontEnumProc(',
+    'static vb6_PrinterFontCache* vb6_PrinterFontsEnsure(const wchar_t* dev)',
+    'static vb6_PrinterFontCache* vb6_PrinterFontsForCur(void)',
+    'vb6_PrinterResolveDevice(&dev, &port)',
+    '[C3_FONT] keyHash=%u count=%d reused=%d')) {
+    if (-not $rtlSystem.Contains($d)) { $bad += ('R13 vb6rtl_system.c missing: ' + $d) }
+}
+if ($rtlSystem.Contains('static BSTR g_printerFontNames[')) { $bad += 'R13 process-wide printer font cache still present' }
+foreach ($d in @(
+    'typedef struct vb6_ZoomRaster {',
+    '#define VB6_ZOOM_REFINE_MS 150u',
+    'pPic->lpVtbl->get_Type(pPic, &picType);',
+    '32bpp top-down DIB',
+    'vb6_ZoomBuildMaster',
+    'SetStretchBltMode(dstMem, HALFTONE);',
+    'SetStretchBltMode(dstMem, COLORONCOLOR);',
+    'g_vb6ZoomGdiPlus.setInterp(g, 7);',
+    'VB6_ZOOM_Q_NEAREST',
+    'BitBlt(dc, x, y, r->cacheW, r->cacheH, mem, 0, 0, SRCCOPY);',
+    'if (GetDeviceCaps(dc, TECHNOLOGY) != DT_RASDISPLAY) return 0;',
+    'if (picType != 1 /*PICTYPE_BITMAP*/ && picType != 3 /*PICTYPE_ICON*/) return 0;',
+    'SetTimer(hw, VB6_ZOOM_TIMER_ID, VB6_ZOOM_REFINE_MS + 10u, NULL);',
+    'vb6_ZoomRefine(hwnd);',
+    '[C3_ZOOM] master=%dx%d bpp=%d cache=%dx%d q=%d scroll=%d,%d ref=%d')) {
+    if (-not $picProp.Contains($d)) { $bad += ('R13 vb6forms_picture_prop.c missing: ' + $d) }
+}
+foreach ($d in @(
+    'static const int vb6_PrnDashUnits[5][8]',
+    'static void vb6_PrnDrawDashedPath(',
+    'CreatePen(PS_SOLID, w, c)',
+    'if (vb6_PrnWideDashed(w, ds))')) {
+    if (-not $drawC.Contains($d)) { $bad += ('R13 vb6forms_draw.c missing: ' + $d) }
+}
+if (-not $rtlBuiltinH.Contains('int  vb6_ZoomRenderPicture(')) { $bad += 'R13 vb6rtl_builtin.h ZoomRenderPicture declaration missing' }
+foreach ($f in @('tests\b998_zoom_fonts_dash\b998.vbp','tests\b998_zoom_fonts_dash\Form998.frm',
+                 'tests\b998_zoom_fonts_dash\Mod998.bas','tests\b998_zoom_fonts_dash\Shape998.bas',
+                 'tests\b998_zoom_fonts_dash\red998.bmp')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { $bad += ('R13 fixture missing: ' + $f) }
+}
+if (-not $rt.Contains('b998_zoom_fonts_dash\b998.vbp')) { $bad += 'R13 fixture vbp not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('b998_zoom_fonts_dash_shape')) { $bad += 'R13 Shape998 codegen-note not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('B998-DONE')) { $bad += 'R13 B998-DONE expected output missing in tests/run_tests.ps1' }
+if (-not $rt.Contains('C3_ZOOM_TRACE=1')) { $bad += 'R13 run_tests.ps1 must set C3_ZOOM_TRACE=1 for b998' }
+
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum, R9 remaining boundaries, R10 Printer optional members, R11 Printer remaining properties + Scale, R12 per-slot Printer/DEVMODE/draw wiring + Set Forms collection)"
+Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum, R9 remaining boundaries, R10 Printer optional members, R11 Printer remaining properties + Scale, R12 per-slot Printer/DEVMODE/draw wiring + Set Forms collection, R13 per-device font cache + Zoom raster layer + wide dashed pen)"
 exit 0

@@ -698,6 +698,88 @@ static HPEN vb6_PrnMakePen(COLORREF c, int w, int32_t drawStyle) {
     return CreatePen(vb6_PrnPenStyle(drawStyle, w), w, c);
 }
 
+/* b998: GDI's PS_DASH/PS_DOT/... are silently reduced to solid for pens wider
+   than 1px. VB6 keeps the dashed appearance at any DrawWidth by scaling the
+   dash pattern with the pen width (dash=3w, gap=w, dot=w, ...). We emit that
+   pattern ourselves as solid short segments along the polyline; the caller's
+   SetROP2 (DrawMode) still applies to every segment. */
+static const int vb6_PrnDashUnits[5][8] = {
+    {3, 1, 0, 0, 0, 0, 0, 0},   /* 1 = vbDash      */
+    {1, 1, 0, 0, 0, 0, 0, 0},   /* 2 = vbDot       */
+    {3, 1, 1, 1, 0, 0, 0, 0},   /* 3 = vbDashDot   */
+    {3, 1, 1, 1, 1, 1, 0, 0},   /* 4 = vbDashDotDot */
+    {1, 0, 0, 0, 0, 0, 0, 0}    /* 5 = vbInvisible */
+};
+static int vb6_PrnDashCount(int32_t ds) {
+    switch (ds) {
+    case 1: return 2;
+    case 2: return 2;
+    case 3: return 4;
+    case 4: return 6;
+    default: return 0;
+    }
+}
+static int vb6_PrnWideDashed(int w, int32_t ds) {
+    return (w > 1 && ds >= 1 && ds <= 4);
+}
+static void vb6_PrnPointAt(const POINT* pts, int n, double s, POINT* out) {
+    double acc = 0.0;
+    for (int i = 1; i < n; i++) {
+        double dx = (double)pts[i].x - pts[i - 1].x;
+        double dy = (double)pts[i].y - pts[i - 1].y;
+        double seg = sqrt(dx * dx + dy * dy);
+        if (seg <= 0.0) continue;
+        if (s <= acc + seg || i == n - 1) {
+            double t = (s - acc) / seg;
+            if (t < 0.0) t = 0.0;
+            if (t > 1.0) t = 1.0;
+            out->x = (LONG)(pts[i - 1].x + dx * t + (dx >= 0 ? 0.5 : -0.5));
+            out->y = (LONG)(pts[i - 1].y + dy * t + (dy >= 0 ? 0.5 : -0.5));
+            return;
+        }
+        acc += seg;
+    }
+    *out = pts[n - 1];
+}
+static void vb6_PrnDrawDashedPath(HDC dc, const POINT* pts, int n,
+                                  int w, int32_t ds, COLORREF c) {
+    const int* units = vb6_PrnDashUnits[ds - 1];
+    int cnt = vb6_PrnDashCount(ds);
+    double total = 0.0, unit = (double)(w > 1 ? w : 1), s;
+    int k = 0, on = 1, step = 0;
+    HPEN pen = CreatePen(PS_SOLID, w, c);
+    HGDIOBJ oldPen = pen ? SelectObject(dc, pen) : NULL;
+    POINT a, bp;
+    if (!oldPen || n < 2) {
+        if (oldPen) SelectObject(dc, oldPen);
+        if (pen) DeleteObject(pen);
+        return;
+    }
+    for (int i = 1; i < n; i++) {
+        double dx = (double)pts[i].x - pts[i - 1].x;
+        double dy = (double)pts[i].y - pts[i - 1].y;
+        total += sqrt(dx * dx + dy * dy);
+    }
+    if (total <= 0.0) { SelectObject(dc, oldPen); DeleteObject(pen); return; }
+    for (s = 0.0; s < total && step < 100000; ) {
+        double len = (double)units[k % cnt] * unit;
+        double e = s + len;
+        if (e > total) e = total;
+        if (on && e > s) {
+            vb6_PrnPointAt(pts, n, s, &a);
+            vb6_PrnPointAt(pts, n, e, &bp);
+            MoveToEx(dc, a.x, a.y, NULL);
+            LineTo(dc, bp.x, bp.y);
+        }
+        s = e;
+        on = !on;
+        k++;
+        step++;
+    }
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
+}
+
 /* b997: FillStyle (0 solid, 1 transparent, 2..7 hatch) -> brush.
    NULL means hollow: caller selects NULL_BRUSH and does not delete it. */
 static HBRUSH vb6_PrnFillBrush(int32_t fillStyle, int32_t fillColor) {
@@ -790,6 +872,8 @@ void vb6_Printer_Line(int32_t step1, int32_t has1, double x1, double y1,
     pen = vb6_PrnMakePen(c, w, ds);
     oldPen = pen ? SelectObject(dc, pen) : NULL;
     // style 位值与 Form 版同一张表: B=1 矩形 / C=2 椭圆 / F=4 填充。
+    // Only ONE read of the 0x2 mask here (same as vb6_Form_Line), reused below.
+    int wantEllipse = (style & 0x2) != 0;
     if (style & 0x7) {
         // b997: F=4 fill uses FillStyle/FillColor once either was set; untouched
         // Printer keeps the legacy foreground-colour solid fill.
@@ -798,10 +882,45 @@ void vb6_Printer_Line(int32_t step1, int32_t has1, double x1, double y1,
             if (vb6_Printer_GetFillExplicit()) br = vb6_PrnFillBrush(fs, fc);
             else br = CreateSolidBrush(c);
         }
-        HGDIOBJ ob = br ? SelectObject(dc, br) : SelectObject(dc, GetStockObject(NULL_BRUSH));
-        if (style & 0x2) Ellipse(dc, ax, ay, bx + 1, by + 1);
-        else            Rectangle(dc, ax, ay, bx, by);
-        if (br) { SelectObject(dc, ob); DeleteObject(br); }
+        if (vb6_PrnWideDashed(w, ds)) {
+            /* Fill first with a NULL pen, then stroke the dashed outline. */
+            HGDIOBJ op = SelectObject(dc, GetStockObject(NULL_PEN));
+            HGDIOBJ ob = br ? SelectObject(dc, br) : SelectObject(dc, GetStockObject(NULL_BRUSH));
+            if (wantEllipse) Ellipse(dc, ax, ay, bx + 1, by + 1);
+            else            Rectangle(dc, ax, ay, bx, by);
+            if (br) { SelectObject(dc, ob); DeleteObject(br); }
+            SelectObject(dc, op);
+            if (wantEllipse) {
+                POINT pts[129];
+                double cx = ((double)ax + bx + 1) * 0.5;
+                double cy = ((double)ay + by + 1) * 0.5;
+                double rx = ((double)(bx + 1 - ax)) * 0.5;
+                double ry = ((double)(by + 1 - ay)) * 0.5;
+                for (int i = 0; i <= 128; i++) {
+                    double t = 6.283185307179586 * ((double)i / 128.0);
+                    pts[i].x = (LONG)(cx + rx * cos(t));
+                    pts[i].y = (LONG)(cy + ry * sin(t));
+                }
+                vb6_PrnDrawDashedPath(dc, pts, 129, w, ds, c);
+            } else {
+                POINT pts[4];
+                pts[0].x = ax; pts[0].y = ay;
+                pts[1].x = bx; pts[1].y = ay;
+                pts[2].x = bx; pts[2].y = by;
+                pts[3].x = ax; pts[3].y = by;
+                vb6_PrnDrawDashedPath(dc, pts, 4, w, ds, c);
+            }
+        } else {
+            HGDIOBJ ob = br ? SelectObject(dc, br) : SelectObject(dc, GetStockObject(NULL_BRUSH));
+            if (wantEllipse) Ellipse(dc, ax, ay, bx + 1, by + 1);
+            else            Rectangle(dc, ax, ay, bx, by);
+            if (br) { SelectObject(dc, ob); DeleteObject(br); }
+        }
+    } else if (vb6_PrnWideDashed(w, ds)) {
+        POINT pts[2];
+        pts[0].x = ax; pts[0].y = ay;
+        pts[1].x = bx; pts[1].y = by;
+        vb6_PrnDrawDashedPath(dc, pts, 2, w, ds, c);
     } else {
         MoveToEx(dc, ax, ay, NULL);
         LineTo(dc, bx, by);
@@ -849,11 +968,21 @@ void vb6_Printer_Circle(int32_t step, int32_t hasXY, double x, double y,
         double a0 = hasStart ? startAngle : 0.0;
         double a1 = hasEnd ? endAngle : 6.283185307179586;
         HGDIOBJ oldBr = SelectObject(dc, GetStockObject(NULL_BRUSH));
-        for (int i = 0; i <= 64; i++) {
-            double t = a0 + (a1 - a0) * ((double)i / 64.0);
-            int px = (int)(ccx + radius * cos(t));
-            int py = (int)(ccy - ry * sin(t));
-            if (i == 0) MoveToEx(dc, px, py, NULL); else LineTo(dc, px, py);
+        if (vb6_PrnWideDashed(w, vb6_Printer_DrawGetStyle())) {
+            POINT pts[65];
+            for (int i = 0; i <= 64; i++) {
+                double t = a0 + (a1 - a0) * ((double)i / 64.0);
+                pts[i].x = (LONG)(ccx + radius * cos(t));
+                pts[i].y = (LONG)(ccy - ry * sin(t));
+            }
+            vb6_PrnDrawDashedPath(dc, pts, 65, w, vb6_Printer_DrawGetStyle(), c);
+        } else {
+            for (int i = 0; i <= 64; i++) {
+                double t = a0 + (a1 - a0) * ((double)i / 64.0);
+                int px = (int)(ccx + radius * cos(t));
+                int py = (int)(ccy - ry * sin(t));
+                if (i == 0) MoveToEx(dc, px, py, NULL); else LineTo(dc, px, py);
+            }
         }
         SelectObject(dc, oldBr);
     } else {
@@ -861,10 +990,28 @@ void vb6_Printer_Circle(int32_t step, int32_t hasXY, double x, double y,
         if (vb6_Printer_GetFillExplicit())
             br = vb6_PrnFillBrush(vb6_Printer_DrawGetFillStyle(),
                                   vb6_Printer_DrawGetFillColor());
-        HGDIOBJ ob = br ? SelectObject(dc, br) : SelectObject(dc, GetStockObject(NULL_BRUSH));
-        Ellipse(dc, (int)(ccx - radius), (int)(ccy - ry),
-                (int)(ccx + radius), (int)(ccy + ry));
-        if (br) { SelectObject(dc, ob); DeleteObject(br); }
+        if (vb6_PrnWideDashed(w, vb6_Printer_DrawGetStyle())) {
+            HGDIOBJ op = SelectObject(dc, GetStockObject(NULL_PEN));
+            HGDIOBJ ob = br ? SelectObject(dc, br) : SelectObject(dc, GetStockObject(NULL_BRUSH));
+            Ellipse(dc, (int)(ccx - radius), (int)(ccy - ry),
+                    (int)(ccx + radius), (int)(ccy + ry));
+            if (br) { SelectObject(dc, ob); DeleteObject(br); }
+            SelectObject(dc, op);
+            {
+                POINT pts[129];
+                for (int i = 0; i <= 128; i++) {
+                    double t = 6.283185307179586 * ((double)i / 128.0);
+                    pts[i].x = (LONG)(ccx + radius * cos(t));
+                    pts[i].y = (LONG)(ccy - ry * sin(t));
+                }
+                vb6_PrnDrawDashedPath(dc, pts, 129, w, vb6_Printer_DrawGetStyle(), c);
+            }
+        } else {
+            HGDIOBJ ob = br ? SelectObject(dc, br) : SelectObject(dc, GetStockObject(NULL_BRUSH));
+            Ellipse(dc, (int)(ccx - radius), (int)(ccy - ry),
+                    (int)(ccx + radius), (int)(ccy + ry));
+            if (br) { SelectObject(dc, ob); DeleteObject(br); }
+        }
     }
     if (oldPen) SelectObject(dc, oldPen);
     if (pen) DeleteObject(pen);

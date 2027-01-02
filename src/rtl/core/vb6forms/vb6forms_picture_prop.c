@@ -286,6 +286,7 @@ void vb6_SetControlPicture(void* hwnd, void* hPicture) {
     /* A raw handle is replacing any COM IPicture set earlier via
      * SetControlPictureFromCom. Release the retained COM reference so it
      * doesn't leak and won't be used by the subclass. */
+    vb6_ZoomInvalidate(hw);
     IPicture* pOldCom = (IPicture*)GetPropW(hw, L"VB6_IPicture");
     if (pOldCom) {
         pOldCom->lpVtbl->Release(pOldCom);
@@ -394,6 +395,7 @@ void vb6_SetControlPictureFromCom(void* hwnd, void* pPictureDisp) {
 
     /* NULL COM setter clears the picture (release COM ref + clear props). */
     if (!pPictureDisp) {
+        vb6_ZoomInvalidate(hw);
         IPicture* pOld = (IPicture*)GetPropW(hw, L"VB6_IPicture");
         if (pOld) {
             pOld->lpVtbl->Release(pOld);
@@ -426,6 +428,7 @@ void vb6_SetControlPictureFromCom(void* hwnd, void* pPictureDisp) {
 
     /* QI already acquired the new reference, including self-assignment.
      * Transfer that reference to the control and release exactly one old ref. */
+    vb6_ZoomInvalidate(hw);
     IPicture* pOld = (IPicture*)GetPropW(hw, L"VB6_IPicture");
     if (!SetPropW(hw, L"VB6_IPicture", (HANDLE)pPic)) {
         pPic->lpVtbl->Release(pPic);
@@ -661,6 +664,447 @@ static void vb6_FPP_naturalSizeOnDc(IPicture* pPic, HDC dc, int* outW, int* outH
     if (outH) *outH = vb6_HimetricToPxOnDc((int)hmH, GetDeviceCaps(dc, LOGPIXELSY));
 }
 
+/* ============================================================
+ * b998: Zoom raster layer (screen DC only)
+ * ------------------------------------------------------------
+ * Division of labour:
+ *   IPicture::Render is ONLY the decoder + native painter for metafiles and
+ *   printer DCs (where the printer driver does the stretching).
+ *   For bitmap/icon zoom on a screen DC (Stretch / Zoom / PaintPicture):
+ *     load   - get_Type dispatch; Render once into a native-size 32bpp
+ *              top-down DIB (master); never touch IPicture again.
+ *     zoom   - resample master -> single target-size cache.
+ *     paint  - BitBlt 1:1 from cache + scroll offset (zero per-frame scaling).
+ *   Quality tiers: 0=fast (COLORONCOLOR), 1=HALFTONE baseline,
+ *                  2=GDI+ HighQualityBicubic (software, deterministic),
+ *                  3=nearest neighbour (exact integer 2x/3x pixel art).
+ *   Interaction: continuous zoom inside 150ms uses fast; a 160ms one-shot
+ *   timer refines to high quality when zooming pauses.
+ * ============================================================ */
+#define VB6_ZOOM_TIMER_ID  0x5A98u
+#define VB6_ZOOM_REFINE_MS 150u
+#define VB6_ZOOM_Q_FAST      0
+#define VB6_ZOOM_Q_HALFTONE  1
+#define VB6_ZOOM_Q_HIGH      2
+#define VB6_ZOOM_Q_NEAREST   3
+
+typedef struct vb6_ZoomRaster {
+    void* srcPic;        /* IPicture* identity (lifetime owned by VB6_IPicture) */
+    HBITMAP master;      /* 32bpp top-down DIB, native pixel size */
+    int natW, natH, masterBpp;
+    int hasAlpha;
+    HBITMAP cache;       /* resampled 32bpp top-down DIB */
+    int cacheW, cacheH, cacheQ;
+    int srcX, srcY, srcW, srcH;
+    int dstW, dstH, useScroll;
+    int scrollX, scrollY;
+    DWORD lastZoomMs;
+    int pendingHigh;
+} vb6_ZoomRaster;
+
+typedef struct vb6_GdiplusStartupInputT {
+    UINT32 GdiplusVersion;
+    void* DebugEventCallback;
+    BOOL SuppressBackgroundThread;
+    BOOL SuppressExternalCodecs;
+} vb6_GdiplusStartupInputT;
+
+typedef int  (WINAPI *vb6_pfnGdiplusStartup)(ULONG_PTR*, const vb6_GdiplusStartupInputT*, void*);
+typedef void (WINAPI *vb6_pfnGdiplusShutdown)(ULONG_PTR);
+typedef int  (WINAPI *vb6_pfnGdipCreateFromHDC)(HDC, void**);
+typedef int  (WINAPI *vb6_pfnGdipDeleteGraphics)(void*);
+typedef int  (WINAPI *vb6_pfnGdipCreateBitmapFromHBITMAP)(HBITMAP, HPALETTE, void**);
+typedef int  (WINAPI *vb6_pfnGdipDisposeImage)(void*);
+typedef int  (WINAPI *vb6_pfnGdipSetInterpolationMode)(void*, int);
+typedef int  (WINAPI *vb6_pfnGdipSetSmoothingMode)(void*, int);
+typedef int  (WINAPI *vb6_pfnGdipSetPixelOffsetMode)(void*, int);
+typedef int  (WINAPI *vb6_pfnGdipSetCompositingMode)(void*, int);
+typedef int  (WINAPI *vb6_pfnGdipDrawImageRectRectI)(void*, void*, int, int, int, int,
+                                                     int, int, int, int, int,
+                                                     void*, void*, void*);
+static struct {
+    int probed, ok;
+    ULONG_PTR token;
+    vb6_pfnGdiplusStartup startup;
+    vb6_pfnGdiplusShutdown shutdown;
+    vb6_pfnGdipCreateFromHDC createFromHdc;
+    vb6_pfnGdipDeleteGraphics deleteGraphics;
+    vb6_pfnGdipCreateBitmapFromHBITMAP bitmapFromHbitmap;
+    vb6_pfnGdipDisposeImage disposeImage;
+    vb6_pfnGdipSetInterpolationMode setInterp;
+    vb6_pfnGdipSetSmoothingMode setSmooth;
+    vb6_pfnGdipSetPixelOffsetMode setPixelOffset;
+    vb6_pfnGdipSetCompositingMode setCompositing;
+    vb6_pfnGdipDrawImageRectRectI drawRectI;
+} g_vb6ZoomGdiPlus;
+
+static void vb6_ZoomGdiPlusInit(void) {
+    HMODULE h;
+    if (g_vb6ZoomGdiPlus.probed) return;
+    g_vb6ZoomGdiPlus.probed = 1;
+    h = LoadLibraryW(L"gdiplus.dll");
+    if (!h) return;
+#define VB6_GP_LOAD(field, name) g_vb6ZoomGdiPlus.field = (vb6_pfn##name)(void*)GetProcAddress(h, #name)
+    VB6_GP_LOAD(startup, GdiplusStartup);
+    VB6_GP_LOAD(shutdown, GdiplusShutdown);
+    VB6_GP_LOAD(createFromHdc, GdipCreateFromHDC);
+    VB6_GP_LOAD(deleteGraphics, GdipDeleteGraphics);
+    VB6_GP_LOAD(bitmapFromHbitmap, GdipCreateBitmapFromHBITMAP);
+    VB6_GP_LOAD(disposeImage, GdipDisposeImage);
+    VB6_GP_LOAD(setInterp, GdipSetInterpolationMode);
+    VB6_GP_LOAD(setSmooth, GdipSetSmoothingMode);
+    VB6_GP_LOAD(setPixelOffset, GdipSetPixelOffsetMode);
+    VB6_GP_LOAD(setCompositing, GdipSetCompositingMode);
+    VB6_GP_LOAD(drawRectI, GdipDrawImageRectRectI);
+#undef VB6_GP_LOAD
+    if (g_vb6ZoomGdiPlus.startup && g_vb6ZoomGdiPlus.createFromHdc
+        && g_vb6ZoomGdiPlus.bitmapFromHbitmap && g_vb6ZoomGdiPlus.drawRectI) {
+        vb6_GdiplusStartupInputT in;
+        memset(&in, 0, sizeof(in));
+        in.GdiplusVersion = 1;
+        if (g_vb6ZoomGdiPlus.startup(&g_vb6ZoomGdiPlus.token, &in, NULL) == 0)
+            g_vb6ZoomGdiPlus.ok = 1;
+    }
+}
+
+static HBITMAP vb6_ZoomMakeDib(int w, int h, void** outBits) {
+    BITMAPINFO bmi;
+    memset(&bmi, 0, sizeof(bmi));
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h;   /* top-down */
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    return CreateDIBSection(NULL, &bmi, DIB_RGB_COLORS, outBits, NULL, 0);
+}
+
+void vb6_ZoomInvalidate(void* hwndV) {
+    HWND hw = (HWND)hwndV;
+    vb6_ZoomRaster* r;
+    if (!hw) return;
+    r = (vb6_ZoomRaster*)GetPropW(hw, L"VB6_ZoomRaster");
+    if (!r) return;
+    KillTimer(hw, VB6_ZOOM_TIMER_ID);
+    if (r->master) DeleteObject(r->master);
+    if (r->cache) DeleteObject(r->cache);
+    free(r);
+    RemovePropW(hw, L"VB6_ZoomRaster");
+}
+
+static vb6_ZoomRaster* vb6_ZoomState(HWND hw) {
+    vb6_ZoomRaster* r = (vb6_ZoomRaster*)GetPropW(hw, L"VB6_ZoomRaster");
+    if (!r) {
+        r = (vb6_ZoomRaster*)calloc(1, sizeof(*r));
+        if (!r) return NULL;
+        if (!SetPropW(hw, L"VB6_ZoomRaster", (HANDLE)r)) { free(r); return NULL; }
+        /* Optional initial scroll offset for WM_PAINT 1:1 cache blit. */
+        {
+            const char* sc = getenv("C3_ZOOM_SCROLL");
+            if (sc && *sc) {
+                r->scrollX = atoi(sc);
+                const char* comma = strchr(sc, ',');
+                if (comma) r->scrollY = atoi(comma + 1);
+            }
+        }
+    }
+    return r;
+}
+
+/* get_Type dispatch: decode BITMAP/ICON once into a native-size 32bpp top-down
+   DIB via IPicture::Render; METAFILE is never rasterized. */
+static int vb6_ZoomBuildMaster(vb6_ZoomRaster* r, IPicture* pPic, HDC refDc) {
+    OLE_XSIZE_HIMETRIC hmW = 0;
+    OLE_YSIZE_HIMETRIC hmH = 0;
+    SHORT picType = 0;
+    int natW = 0, natH = 0;
+    void* bits = NULL;
+    HBITMAP dib;
+    HDC mem;
+    HGDIOBJ old;
+    HRESULT hr;
+    if (!pPic || !refDc) return 0;
+    pPic->lpVtbl->get_Type(pPic, &picType);
+    if (picType != 1 /*PICTYPE_BITMAP*/ && picType != 3 /*PICTYPE_ICON*/) return 0;
+    pPic->lpVtbl->get_Width(pPic, &hmW);
+    pPic->lpVtbl->get_Height(pPic, &hmH);
+    vb6_FPP_naturalSizeOnDc(pPic, refDc, &natW, &natH);
+    if (natW <= 0 || natH <= 0) return 0;
+    dib = vb6_ZoomMakeDib(natW, natH, &bits);
+    if (!dib || !bits) { if (dib) DeleteObject(dib); return 0; }
+    memset(bits, 0, (size_t)natW * natH * 4);
+    mem = CreateCompatibleDC(refDc);
+    if (!mem) { DeleteObject(dib); return 0; }
+    old = SelectObject(mem, dib);
+    /* HIMETRIC y up -> flipped source rect. One Render call decodes the image. */
+    hr = pPic->lpVtbl->Render(pPic, mem, 0, 0, natW, natH, 0, hmH, hmW, -hmH, NULL);
+    SelectObject(mem, old);
+    DeleteDC(mem);
+    if (FAILED(hr)) { DeleteObject(dib); return 0; }
+
+    /* Render into BI_RGB 32bpp normally leaves alpha = 0. Treat all-zero alpha
+       as opaque (same rule as vb6_DrawBitmapAlpha); premultiply partial alpha
+       for AlphaBlend(AC_SRC_ALPHA). */
+    {
+        size_t n = (size_t)natW * natH;
+        unsigned char* px = (unsigned char*)bits;
+        int allZero = 1, allFF = 1, needPreMul = 0;
+        for (size_t i = 0; i < n; i++) {
+            unsigned char a = px[i * 4 + 3];
+            if (a) allZero = 0;
+            if (a != 255) allFF = 0;
+            if (a < 255 && (px[i * 4] > a || px[i * 4 + 1] > a || px[i * 4 + 2] > a))
+                needPreMul = 1;
+        }
+        if (allZero) {
+            for (size_t i = 0; i < n; i++) px[i * 4 + 3] = 255;
+            r->hasAlpha = 0;
+        } else if (allFF) {
+            r->hasAlpha = 0;
+        } else {
+            r->hasAlpha = 1;
+            if (needPreMul) {
+                for (size_t i = 0; i < n; i++) {
+                    unsigned a = px[i * 4 + 3];
+                    px[i * 4]     = (unsigned char)(px[i * 4] * a / 255);
+                    px[i * 4 + 1] = (unsigned char)(px[i * 4 + 1] * a / 255);
+                    px[i * 4 + 2] = (unsigned char)(px[i * 4 + 2] * a / 255);
+                }
+            }
+        }
+    }
+    if (r->master) DeleteObject(r->master);
+    r->master = dib;
+    r->natW = natW;
+    r->natH = natH;
+    r->masterBpp = 32;
+    r->srcPic = (void*)pPic;
+    r->cacheW = 0;
+    r->cacheH = 0;
+    return 1;
+}
+
+/* Resample master (or its source sub-rect) into target-size cache DIB. */
+static int vb6_ZoomBuildCache(vb6_ZoomRaster* r, int q, HDC refDc) {
+    HBITMAP dib;
+    HDC dstMem, srcMem;
+    HGDIOBJ oldDst, oldSrc;
+    int ok = 0;
+    if (!r || !r->master || r->cacheW <= 0 || r->cacheH <= 0) return 0;
+    dib = vb6_ZoomMakeDib(r->cacheW, r->cacheH, NULL);
+    if (!dib) return 0;
+    dstMem = CreateCompatibleDC(refDc);
+    srcMem = CreateCompatibleDC(refDc);
+    if (!dstMem || !srcMem) {
+        if (dstMem) DeleteDC(dstMem);
+        if (srcMem) DeleteDC(srcMem);
+        DeleteObject(dib);
+        return 0;
+    }
+    oldDst = SelectObject(dstMem, dib);
+    oldSrc = SelectObject(srcMem, r->master);
+
+    if (q == VB6_ZOOM_Q_HIGH) {
+        vb6_ZoomGdiPlusInit();
+        if (g_vb6ZoomGdiPlus.ok) {
+            void* g = NULL;
+            void* img = NULL;
+            if (g_vb6ZoomGdiPlus.createFromHdc(dstMem, &g) == 0 && g) {
+                g_vb6ZoomGdiPlus.setInterp(g, 7);      /* HighQualityBicubic */
+                g_vb6ZoomGdiPlus.setSmooth(g, 4);      /* HighQuality */
+                g_vb6ZoomGdiPlus.setPixelOffset(g, 4); /* Half */
+                g_vb6ZoomGdiPlus.setCompositing(g, 1); /* SourceCopy */
+                if (g_vb6ZoomGdiPlus.bitmapFromHbitmap(r->master, NULL, &img) == 0 && img) {
+                    /* UnitPixel = 2; bicubic resampling is pure software. */
+                    if (g_vb6ZoomGdiPlus.drawRectI(g, img,
+                            0, 0, r->cacheW, r->cacheH,
+                            r->srcX, r->srcY, r->srcW, r->srcH,
+                            2, NULL, NULL, NULL) == 0) ok = 1;
+                    g_vb6ZoomGdiPlus.disposeImage(img);
+                }
+                g_vb6ZoomGdiPlus.deleteGraphics(g);
+            }
+        }
+        if (!ok) q = VB6_ZOOM_Q_HALFTONE;   /* deterministic zero-dependency fallback */
+    }
+    if (!ok) {
+        if (q == VB6_ZOOM_Q_HALFTONE) {
+            SetStretchBltMode(dstMem, HALFTONE);
+            SetBrushOrgEx(dstMem, 0, 0, NULL);
+        } else {
+            /* Fast interactive and exact-integer nearest neighbour. */
+            SetStretchBltMode(dstMem, COLORONCOLOR);
+        }
+        ok = StretchBlt(dstMem, 0, 0, r->cacheW, r->cacheH,
+                        srcMem, r->srcX, r->srcY, r->srcW, r->srcH, SRCCOPY) ? 1 : 0;
+    }
+    SelectObject(dstMem, oldDst);
+    SelectObject(srcMem, oldSrc);
+    DeleteDC(dstMem);
+    DeleteDC(srcMem);
+    if (!ok) { DeleteObject(dib); return 0; }
+    if (r->cache) DeleteObject(r->cache);
+    r->cache = dib;
+    r->cacheQ = q;
+    return 1;
+}
+
+static void vb6_ZoomBlitCache(vb6_ZoomRaster* r, HDC dc, int dstX, int dstY,
+                              int useScroll, HDC refDc) {
+    HDC mem;
+    HGDIOBJ old;
+    int x = dstX + (useScroll ? r->scrollX : 0);
+    int y = dstY + (useScroll ? r->scrollY : 0);
+    if (!r || !r->cache || !dc) return;
+    mem = CreateCompatibleDC(refDc ? refDc : dc);
+    if (!mem) return;
+    old = SelectObject(mem, r->cache);
+    if (r->hasAlpha) {
+        vb6_pfnAlphaBlendT pAB = vb6_AlphaBlendProc();
+        if (pAB) {
+            BLENDFUNCTION bf;
+            bf.BlendOp = AC_SRC_OVER;
+            bf.BlendFlags = 0;
+            bf.SourceConstantAlpha = 255;
+            bf.AlphaFormat = AC_SRC_ALPHA;
+            pAB(dc, x, y, r->cacheW, r->cacheH, mem, 0, 0, r->cacheW, r->cacheH, bf);
+        } else {
+            BitBlt(dc, x, y, r->cacheW, r->cacheH, mem, 0, 0, SRCCOPY);
+        }
+    } else {
+        /* 1:1 every frame, zero scaling in WM_PAINT. */
+        BitBlt(dc, x, y, r->cacheW, r->cacheH, mem, 0, 0, SRCCOPY);
+    }
+    SelectObject(mem, old);
+    DeleteDC(mem);
+}
+
+/* Called on WM_TIMER after the 150ms quiet period to refine fast -> high. */
+void vb6_ZoomRefine(void* hwndV) {
+    HWND hw = (HWND)hwndV;
+    vb6_ZoomRaster* r;
+    HDC refDc;
+    if (!hw) return;
+    r = (vb6_ZoomRaster*)GetPropW(hw, L"VB6_ZoomRaster");
+    if (!r || !r->pendingHigh || !r->master) return;
+    r->pendingHigh = 0;
+    refDc = GetDC(hw);
+    if (refDc) {
+        if (vb6_ZoomBuildCache(r, VB6_ZOOM_Q_HIGH, refDc)) InvalidateRect(hw, NULL, FALSE);
+        ReleaseDC(hw, refDc);
+    }
+}
+
+/* Main entry: returns 1 if handled by the zoom raster layer, 0 if caller must
+   fall back to IPicture::Render (metafile / printer DC / non-raster type). */
+int vb6_ZoomRenderPicture(void* hwndV, void* dcV, void* pPicV,
+                          int dstX, int dstY, int dstW, int dstH,
+                          int srcX, int srcY, int srcW, int srcH,
+                          int useScroll) {
+    HWND hw = (HWND)hwndV;
+    HDC dc = (HDC)dcV;
+    IPicture* pPic = (IPicture*)pPicV;
+    SHORT picType = 0;
+    vb6_ZoomRaster* r;
+    HDC refDc;
+    DWORD now, quiet;
+    int q, changed;
+    if (!hw || !dc || !pPic || dstW <= 0 || dstH <= 0) return 0;
+    if (getenv("C3_NO_ZOOM_LAYER")) return 0;  /* A/B diagnostic only */
+    /* Printer DC exception: driver does the stretching via Render/world xform. */
+    if (GetDeviceCaps(dc, TECHNOLOGY) != DT_RASDISPLAY) return 0;
+    pPic->lpVtbl->get_Type(pPic, &picType);
+    /* Metafile exception: never rasterize, always Render to the scaled rect. */
+    if (picType != 1 /*PICTYPE_BITMAP*/ && picType != 3 /*PICTYPE_ICON*/) return 0;
+    r = vb6_ZoomState(hw);
+    if (!r) return 0;
+    refDc = GetDC(hw);
+    if (!refDc) return 0;
+    if (r->srcPic != (void*)pPic || !r->master) {
+        if (!vb6_ZoomBuildMaster(r, pPic, refDc)) { ReleaseDC(hw, refDc); return 0; }
+    }
+    if (srcW <= 0 || srcH <= 0) {
+        r->srcX = 0; r->srcY = 0; r->srcW = r->natW; r->srcH = r->natH;
+    } else {
+        r->srcX = srcX; r->srcY = srcY; r->srcW = srcW; r->srcH = srcH;
+    }
+    if (!useScroll && dstW == r->natW && dstH == r->natH
+        && srcW <= 0 && srcH <= 0) { ReleaseDC(hw, refDc); return 0; }
+    r->dstW = dstW; r->dstH = dstH; r->useScroll = useScroll;
+    changed = (r->cacheW != dstW || r->cacheH != dstH || r->cacheQ < 0);
+    if (changed) { r->cacheW = dstW; r->cacheH = dstH; }
+    now = GetTickCount();
+    quiet = r->lastZoomMs ? (now - r->lastZoomMs) : (DWORD)VB6_ZOOM_REFINE_MS;
+    if (changed) r->lastZoomMs = now;
+
+    /* Exact integer 2x/3x... magnification of pixel art -> nearest neighbour. */
+    if (r->srcW > 0 && r->srcH > 0
+        && dstW == r->srcW * (dstW / r->srcW)
+        && dstH == r->srcH * (dstH / r->srcH)
+        && (dstW / r->srcW) == (dstH / r->srcH)
+        && (dstW / r->srcW) >= 2) {
+        q = VB6_ZOOM_Q_NEAREST;
+        r->pendingHigh = 0;
+    } else if (r->pendingHigh && quiet >= VB6_ZOOM_REFINE_MS) {
+        q = VB6_ZOOM_Q_HIGH;
+        r->pendingHigh = 0;
+    } else if (changed && quiet < VB6_ZOOM_REFINE_MS) {
+        q = VB6_ZOOM_Q_FAST;      /* continuous wheel zoom */
+        r->pendingHigh = 1;
+        SetTimer(hw, VB6_ZOOM_TIMER_ID, VB6_ZOOM_REFINE_MS + 10u, NULL);
+    } else {
+        q = VB6_ZOOM_Q_HIGH;      /* paused / first paint: high quality */
+        r->pendingHigh = 0;
+    }
+    if (changed || q != r->cacheQ || !r->cache)
+        vb6_ZoomBuildCache(r, q, refDc);
+    vb6_ZoomBlitCache(r, dc, dstX, dstY, useScroll, refDc);
+    if (getenv("C3_ZOOM_TRACE")) {
+        printf("[C3_ZOOM] master=%dx%d bpp=%d cache=%dx%d q=%d scroll=%d,%d ref=%d\n",
+               r->natW, r->natH, r->masterBpp, r->cacheW, r->cacheH, r->cacheQ,
+               r->scrollX, r->scrollY, useScroll);
+        fflush(stdout);
+    }
+    ReleaseDC(hw, refDc);
+    return 1;
+}
+
+/* Diagnostic / scroll-offset API used by fixtures. */
+void   vb6_ZoomSetScroll(void* hwndV, int32_t x, int32_t y) {
+    HWND hw = (HWND)hwndV;
+    vb6_ZoomRaster* r;
+    if (!hw) return;
+    r = vb6_ZoomState(hw);
+    if (!r) return;
+    r->scrollX = x;
+    r->scrollY = y;
+    InvalidateRect(hw, NULL, FALSE);
+}
+int32_t vb6_ZoomQuality(void* hwndV) {
+    vb6_ZoomRaster* r = (vb6_ZoomRaster*)GetPropW((HWND)hwndV, L"VB6_ZoomRaster");
+    return r ? (int32_t)r->cacheQ : -1;
+}
+int32_t vb6_ZoomMasterWidth(void* hwndV) {
+    vb6_ZoomRaster* r = (vb6_ZoomRaster*)GetPropW((HWND)hwndV, L"VB6_ZoomRaster");
+    return r ? (int32_t)r->natW : 0;
+}
+int32_t vb6_ZoomMasterHeight(void* hwndV) {
+    vb6_ZoomRaster* r = (vb6_ZoomRaster*)GetPropW((HWND)hwndV, L"VB6_ZoomRaster");
+    return r ? (int32_t)r->natH : 0;
+}
+int32_t vb6_ZoomMasterBpp(void* hwndV) {
+    vb6_ZoomRaster* r = (vb6_ZoomRaster*)GetPropW((HWND)hwndV, L"VB6_ZoomRaster");
+    return r ? (int32_t)r->masterBpp : 0;
+}
+int32_t vb6_ZoomCacheWidth(void* hwndV) {
+    vb6_ZoomRaster* r = (vb6_ZoomRaster*)GetPropW((HWND)hwndV, L"VB6_ZoomRaster");
+    return r ? (int32_t)r->cacheW : 0;
+}
+int32_t vb6_ZoomCacheHeight(void* hwndV) {
+    vb6_ZoomRaster* r = (vb6_ZoomRaster*)GetPropW((HWND)hwndV, L"VB6_ZoomRaster");
+    return r ? (int32_t)r->cacheH : 0;
+}
+
 /* Shared painting for WM_PAINT and WM_PRINTCLIENT.
  * Draws the retained COM IPicture (metafile/bitmap/icon) or a raw
  * HBITMAP/HICON/HENHMETAFILE handle, honoring the Stretch property.
@@ -724,6 +1168,12 @@ static void vb6_ImagePaintHelper(HWND hwnd, HDC hdc) {
             if (dstW <= 0) dstW = rc.right;
             if (dstH <= 0) dstH = rc.bottom;
         }
+
+        /* b998: bitmap/icon zoom+stretch on a screen DC uses the master DIB +
+           resampled cache layer (WM_PAINT then BitBlt 1:1 + scroll offset).
+           Metafile / printer DC / exact 1:1 fall through to legacy Render. */
+        if (vb6_ZoomRenderPicture(hwnd, hdc, pPic, 0, 0, dstW, dstH,
+                                  0, 0, 0, 0, 1)) return;
 
         /* RGBA 透明位图: 直接 AlphaBlend 到 BackColor 上 */
         OLE_HANDLE hOle206 = 0;
@@ -850,6 +1300,11 @@ static LRESULT CALLBACK vb6_ImageSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LP
             }
         }
         return 0;
+    } else if (msg == WM_TIMER && wp == VB6_ZOOM_TIMER_ID) {
+        /* b998: 150ms quiet period elapsed -> refine fast preview to high quality. */
+        KillTimer(hwnd, VB6_ZOOM_TIMER_ID);
+        vb6_ZoomRefine(hwnd);
+        return 0;
     } else if (msg == WM_CTLCOLORSTATIC || msg == WM_CTLCOLOREDIT) {
         /* PictureBox 也是 STATIC 窗口类 ⇒ 它同时是**容器**: 放在里面的 Label/TextBox
            的 WM_CTLCOLOR* 先发给它, 不是发给窗体。此前这一臂不接, 一路转给原始
@@ -878,6 +1333,7 @@ static LRESULT CALLBACK vb6_ImageSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LP
             if (hObjDC) { ReleaseDC(hwnd, hObjDC); RemovePropW(hwnd, L"VB6_ObjectDC"); }
         }
 
+        vb6_ZoomInvalidate(hwnd);
         IPicture* pPic = (IPicture*)GetPropW(hwnd, L"VB6_IPicture");
         if (pPic) {
             pPic->lpVtbl->Release(pPic);
@@ -950,7 +1406,7 @@ static int vb6_FPP_userToPxOnDc(int32_t v, int32_t mode, int vertical) {
 }
 
 /* 把 IPicture 按 (x,y,w,h) 渲染到 dc; 宽度/高度为 0 时用图片自然尺寸。 */
-static void vb6_FPP_render(IPicture* pPic, HDC dc, int x, int y, int w, int h) {
+static void vb6_FPP_render(HWND hw, IPicture* pPic, HDC dc, int x, int y, int w, int h) {
     OLE_XSIZE_HIMETRIC hmW = 0;
     OLE_YSIZE_HIMETRIC hmH = 0;
     int natW = 0, natH = 0;
@@ -960,6 +1416,9 @@ static void vb6_FPP_render(IPicture* pPic, HDC dc, int x, int y, int w, int h) {
     if (w <= 0) w = natW;
     if (h <= 0) h = natH;
     if (w <= 0 || h <= 0) return;
+    /* b998: scaled bitmap/icon on a screen DC -> master DIB + resampled cache
+       (useScroll=0: exact 1:1 falls back to Render, printer DC / metafile too). */
+    if (vb6_ZoomRenderPicture(hw, dc, pPic, x, y, w, h, 0, 0, 0, 0, 0)) return;
     /* HIMETRIC 的 y 向上, 源矩形要翻转: (0, hmH, hmW, -hmH)。 */
     pPic->lpVtbl->Render(pPic, dc, x, y, w, h, 0, hmH, hmW, -hmH, NULL);
 }
@@ -1020,7 +1479,7 @@ void vb6_FormPaintPictureAt(void* hwnd, int argc, void** argv) {
                 argc > 4 ? vb6_FPP_varLong((const vb6_VARIANT*)argv[4]) : 0);
         fflush(stderr);
     }
-    vb6_FPP_render(pPic, dc, x, y, w, h);
+    vb6_FPP_render(hw, pPic, dc, x, y, w, h);
     if (ownDc) ReleaseDC(hw, dc);
     /* Paint 期间不能自己再排 WM_PAINT；AutoRedraw 表面会在当前这帧末尾被
        uc_host_window.c BitBlt 上屏，外部调用才需要 InvalidateRect 触发重绘。 */
@@ -1113,7 +1572,7 @@ void vb6_FormSetPictureProp(void* hwnd, const void* variant) {
         RECT rc;
         GetClientRect(hw, &rc);
         if (pPic) {
-            vb6_FPP_render(pPic, dc, 0, 0, 0, 0);
+            vb6_FPP_render(hw, pPic, dc, 0, 0, 0, 0);
         } else {
             /* Picture=Nothing: 记忆位图回到 BackColor, 与窗体一起清空。 */
             COLORREF bg = vb6_ColorToColorRef(vb6_GetControlBackColor(hw));
