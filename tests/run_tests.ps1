@@ -4162,6 +4162,21 @@ function Test-B984HyperionCompat {
     }
 }
 
+function Test-MscomctlTypelib {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] mscomctl-typelib-b1000 ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b1000_mscomctl_typelib.ps1" 2>&1
+    # fixture registration for vbp_fixture_census: tests\b1000_mscomctl_typelib\B1000.vbp
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-DeclAliasGuard {
     $script:total++
     Write-Host -NoNewline "  [STATIC] decl_alias_guard ... "
@@ -22512,6 +22527,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-B982UdtNdArrayCopy }
     if (Enter-StaticShard) { Test-B983AsyncRead }
     if (Enter-StaticShard) { Test-B984HyperionCompat }
+    if (Enter-StaticShard) { Test-MscomctlTypelib }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

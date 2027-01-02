@@ -463,6 +463,43 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
         }
     }
 
+    // 2.4 P242: MSCOMCTL.OCX (MSComctlLib 2.2) 内建兜底。
+    // 很多构建机/CI runner 上没有 regsvr32 注册 MSCOMCTL.OCX (甚至没有该文件);
+    // 工程 VBP 里的 Object={831FDD16-...}#2.x; Mscomctl.ocx 会走 loadByClsid 失败,
+    // 随后所有 MSComctlLib.* 类型/成员/枚举全部缺失 (b985 的 lvwReport 即此因)。
+    // 这里在真库没有载入时, 只在工程确实声明了 MSCOMCTL 引用的情况下注入本机生成的
+    // 合成类型库; 无该引用的工程零影响。C3_TEST_NO_MSCOMCTL_TLB=1 为自测开关:
+    // 强制剔掉真库并走内建表, 用来验证有库/无库发码一致。
+    {
+        static const bool skipMscomctlTlb = (std::getenv("C3_TEST_NO_MSCOMCTL_TLB") != nullptr);
+        if (skipMscomctlTlb) typelibParser_->dropCachedMscomctlTypelib();
+        auto mentionsMscomctl = [](const std::string& s) {
+            std::string lo = s;
+            for (char& c : lo) {
+                if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+            }
+            return lo.find("mscomctl.ocx") != std::string::npos ||
+                   lo.find("mscomctllib") != std::string::npos ||
+                   lo.find("831fdd16-0c5c-11d2-a9fc-0000f8754da1") != std::string::npos;
+        };
+        bool wantMscomctl = skipMscomctlTlb;
+        if (!wantMscomctl) {
+            for (const auto& ref : options.explicitTypelibRefs)
+                if (mentionsMscomctl(ref)) { wantMscomctl = true; break; }
+        }
+        if (!wantMscomctl) {
+            for (const auto& ref : options.typelibRefs)
+                if (mentionsMscomctl(ref)) { wantMscomctl = true; break; }
+        }
+        if (!wantMscomctl) {
+            for (const auto& kv : ocxCanonMap_)
+                if (mentionsMscomctl(kv.first)) { wantMscomctl = true; break; }
+        }
+        if (wantMscomctl && !typelibParser_->findCachedCoClass("ListView")) {
+            typelibParser_->registerBuiltinMscomctlTypelib();
+        }
+    }
+
     // 2.5 Fix 160: ComLib= 免注册表收集
     // 只有 vbp 里 ComLib= 显式声明过的 DLL 进表 — 普通 Reference= / auto-typelib 加载的
     // typelib 一律不进。这是「未声明 ProgID 运行期零变化」的编译期半边: 表为空时
@@ -972,7 +1009,11 @@ void Driver::dumpComSigs(std::ostream& os, const std::string& filter) {
                 cc->progId.find(filter) == std::string::npos &&
                 tl->name.find(filter) == std::string::npos) continue;
             os << "CC\t" << cc->name << "\t" << cc->progId << "\t" << cc->clsidStr << "\t"
-               << cc->defaultIfaceName << "\t" << (cc->defaultIface ? 1 : 0) << "\n";
+               << cc->defaultIfaceName << "\t" << (cc->defaultIface ? 1 : 0);
+            // P242: 事件源接口 (WithEvents 需要) 也一并吐出来, 供内建签名表机械生成。
+            if (!cc->defaultSourceIfaceName.empty())
+                os << "\tsource=" << cc->defaultSourceIfaceName;
+            os << "\n";
             if (!cc->defaultIface) continue;
             const ComInterfaceInfo& ifc = *cc->defaultIface;
             os << "IF\t" << cc->name << "\t" << ifc.name << "\t" << ifc.iidStr << "\t"
@@ -1020,6 +1061,17 @@ void Driver::dumpComSigs(std::ostream& os, const std::string& filter) {
                     if (!pa.typeName.empty()) os << "\tname=" << pa.typeName;
                     os << "\n";
                 }
+            }
+        }
+        // 枚举段: C3 原有 --dump-com-sigs 不输出枚举, 内建签名表生成器只能另读 raw TLB dump。
+        // 这里把类型名与成员值一并吐出, 让生成脚本只依赖 C3 自己的输出。
+        for (auto& en : tl->enums) {
+            if (!filter.empty() && tl->name.find(filter) == std::string::npos &&
+                tl->tlbPath.find(filter) == std::string::npos &&
+                en->name.find(filter) == std::string::npos) continue;
+            os << "EN\t" << en->name << "\t" << en->members.size() << "\n";
+            for (auto& em : en->members) {
+                os << "EM\t" << en->name << "\t" << em.name << "\t" << em.value << "\n";
             }
         }
     }

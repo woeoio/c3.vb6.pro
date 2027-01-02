@@ -423,9 +423,108 @@ void TypeLibParser::registerBuiltinScriptingTypelib() {
     cache_.push_back(std::move(tl));
 }
 
-// ============================================================
-// 内部: ProgID → TypeLib路径
-// ============================================================
+// P242: 自测开关 C3_TEST_NO_MSCOMCTL_TLB=1 用 —— 把已按注册表/路径/显式引用载入的
+// MSCOMCTL.OCX 类型库整份从缓存剔掉 (不同于 Scripting 按 ProgID 扣类: 这里整库就是
+// MSComctlLib, 名称/工程名/文件路径三选一命中即删; 注意别误删 MSCOMCTL2/MSCOMCT2)。
+void TypeLibParser::dropCachedMscomctlTypelib() {
+    cache_.erase(std::remove_if(cache_.begin(), cache_.end(),
+        [](const std::unique_ptr<TypeLibResult>& tl) {
+            if (!tl) return false;
+            std::string nameLo = builtinLowerAscii(tl->name);
+            std::string projLo = builtinLowerAscii(tl->typeLibProjectName);
+            std::string pathLo = builtinLowerAscii(tl->tlbPath);
+            if (nameLo == "mscomctllib" || projLo == "mscomctllib") return true;
+            // mscomctl.ocx / mscomctl.ocx 前带路径均命中; mscomctl2.ocx 不在内
+            return pathLo.find("mscomctl.ocx") != std::string::npos;
+        }), cache_.end());
+}
+
+void TypeLibParser::registerBuiltinMscomctlTypelib() {
+#include "builtin_mscomctl_sigs.inc"
+
+    auto tl = std::unique_ptr<TypeLibResult>(new TypeLibResult());
+    tl->name = "MSComctlLib";
+    tl->version = "2.2";
+    tl->tlbPath = "<builtin:mscomctl>";
+    tl->canonPath = "<builtin:mscomctl>";
+    tl->typeLibProjectName = "MSComctlLib";
+
+    std::vector<const ComInterfaceInfo*> ifacePtrs;
+    const size_t ifaceCount = sizeof(kMscomctlIfaces) / sizeof(kMscomctlIfaces[0]);
+    ifacePtrs.reserve(ifaceCount);
+    for (size_t ii = 0; ii < ifaceCount; ++ii) {
+        const BuiltinIface& r = kMscomctlIfaces[ii];
+        auto iface = std::unique_ptr<ComInterfaceInfo>(new ComInterfaceInfo());
+        iface->name = r.name;
+        iface->iidStr = r.iid;
+        iface->isDual = r.dual;
+        iface->isDispatch = r.dispatch;
+        iface->defaultMemberName = r.dfltName;
+        iface->defaultMemberRealName = r.dfltReal;
+        for (int i = 0; i < r.nmembers; i++) {
+            const BuiltinMember& bm = r.members[i];
+            ComMemberInfo m;
+            m.realName = bm.real;
+            m.name = builtinLowerAscii(bm.real);
+            m.kind = bm.kind;
+            m.returnType = bm.ret;
+            if (bm.retName && bm.retName[0]) m.returnTypeName = bm.retName;
+            m.memid = bm.memid;
+            m.vtableIndex = bm.vtbl;
+            for (int pi = 0; pi < bm.nparams; pi++) {
+                ComParamInfo pa;
+                pa.name = bm.params[pi].name;
+                pa.type = bm.params[pi].type;
+                pa.direction = bm.params[pi].dir;
+                pa.isOptional = bm.params[pi].opt;
+                if (bm.params[pi].typeName && bm.params[pi].typeName[0])
+                    pa.typeName = bm.params[pi].typeName;
+                m.params.push_back(std::move(pa));
+            }
+            iface->members.push_back(std::move(m));
+        }
+        const ComInterfaceInfo* ifacePtr = iface.get();
+        ifacePtrs.push_back(ifacePtr);
+        tl->interfaces.push_back(std::move(iface));
+    }
+
+    const size_t classCount = sizeof(kMscomctlClasses) / sizeof(kMscomctlClasses[0]);
+    for (size_t ci = 0; ci < classCount; ++ci) {
+        const BuiltinClass& r = kMscomctlClasses[ci];
+        auto cc = std::unique_ptr<ComCoClassInfo>(new ComCoClassInfo());
+        cc->name = r.cls;
+        cc->progId = r.progId;
+        if (r.clsid && r.clsid[0]) cc->clsidStr = r.clsid;
+        cc->defaultIfaceName = r.ifaceIdx >= 0 ? ifacePtrs[r.ifaceIdx]->name : "";
+        cc->defaultIface = r.ifaceIdx >= 0 ? ifacePtrs[r.ifaceIdx] : nullptr;
+        if (r.sourceIdx >= 0 && r.sourceIdx < (int)ifacePtrs.size()) {
+            const ComInterfaceInfo* src = ifacePtrs[r.sourceIdx];
+            cc->defaultSourceIfaceName = src->name;
+            cc->defaultSourceIface = src;
+            cc->sourceIfaceNames.push_back(src->name);
+        }
+        tl->coclasses.push_back(std::move(cc));
+    }
+
+    const size_t enumCount = sizeof(kMscomctlEnums) / sizeof(kMscomctlEnums[0]);
+    for (size_t ei = 0; ei < enumCount; ++ei) {
+        const BuiltinEnum& r = kMscomctlEnums[ei];
+        auto en = std::unique_ptr<ComEnumInfo>(new ComEnumInfo());
+        en->name = r.name;
+        en->lowerName = builtinLowerAscii(r.name);
+        for (int mi = 0; mi < r.nmembers; ++mi) {
+            ComEnumMemberInfo em;
+            em.name = r.members[mi].name;
+            em.lowerName = builtinLowerAscii(em.name);
+            em.value = r.members[mi].value;
+            en->members.push_back(std::move(em));
+        }
+        tl->enums.push_back(std::move(en));
+    }
+
+    cache_.push_back(std::move(tl));
+}
+
 
 std::string TypeLibParser::findTypeLibPathForProgId(const std::string& progId) {
     // HKCR\ProgID\CLSID → CLSID值

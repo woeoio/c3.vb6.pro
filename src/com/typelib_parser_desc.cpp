@@ -341,6 +341,7 @@ Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo, std::string
             // 递归解析已正确还原底层类型，不应被降级为 Object
             switch (inner) {
                 case Vb6Type::Long:
+                case Vb6Type::LongPtr:
                 case Vb6Type::Integer:
                 case Vb6Type::Byte:
                 case Vb6Type::Boolean:
@@ -368,6 +369,7 @@ Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo, std::string
             // 标量类型直接透传（与 VT_PTR 相同逻辑）
             switch (inner) {
                 case Vb6Type::Long:
+                case Vb6Type::LongPtr:
                 case Vb6Type::Integer:
                 case Vb6Type::Byte:
                 case Vb6Type::Boolean:
@@ -450,8 +452,33 @@ Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo, std::string
                         }
                     } else if (pRefAttr->typekind == TKIND_ALIAS) {
                         // TKIND_ALIAS: 递归解析别名指向的实际类型
-                        // tdescAlias字段包含别名的底层TYPEDESC
-                        refResult = mapTypeDesc(&pRefAttr->tdescAlias, pRefTI, outNamedType);
+                        // tdescAlias字段包含别名的底层TYPEDESC。
+                        // OLE_HANDLE (stdole) 在 typelib 里别名到 32 位整数, 但 HWND/HDC/
+                        // HIMAGELIST 这类句柄在 x64 上是 64 位指针宽度 —— 必须投影为 LongPtr,
+                        // 否则 MSComctlLib ListView.hWnd / ImageList.hImageList / Draw(hDC)
+                        // 在 64 位编译时被截成 32 位。
+                        BSTR aliasNm = nullptr;
+                        bool isOleHandle = false;
+                        if (SUCCEEDED(pRefTI->GetDocumentation(MEMBERID_NIL, &aliasNm,
+                                                               nullptr, nullptr, nullptr)) && aliasNm) {
+                            std::string an;
+                            for (UINT k = 0; k < SysStringLen(aliasNm); k++) an += (char)aliasNm[k];
+                            SysFreeString(aliasNm);
+                            isOleHandle = (an.size() == 10);
+                            if (isOleHandle) {
+                                static const char kName[] = "ole_handle";
+                                for (size_t k = 0; k < an.size(); k++) {
+                                    char c = an[k];
+                                    if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+                                    if (c != kName[k]) { isOleHandle = false; break; }
+                                }
+                            }
+                        }
+                        if (isOleHandle) {
+                            refResult = Vb6Type::LongPtr;
+                        } else {
+                            refResult = mapTypeDesc(&pRefAttr->tdescAlias, pRefTI, outNamedType);
+                        }
                     }
                     pRefTI->ReleaseTypeAttr(pRefAttr);
                 }

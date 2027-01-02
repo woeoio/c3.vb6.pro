@@ -318,6 +318,13 @@ public:
     // 真类型库在时**不会**调用本函数 (见 driver_frontend 的 auto-load 处), 发码零变化。
     void registerBuiltinScriptingTypelib();
 
+    // P242: MSCOMCTL.OCX (MSComctlLib 2.2) 内建兜底 + 自测开关用的剔除。
+    // 绝大多数机器上 MSCOMCTL.OCX 并未 regsvr32 注册 (或 CI runner 精简掉), 但 VB6
+    // 工程仍在 VBP 的 Object={831FDD16-...} 里声明它; 真库缺失时以本机生成的签名表
+    // 合成一份 TypeLibResult, 让 49 个 coclass / 41 个接口 / 42 个枚举全部脱离 OCX。
+    void registerBuiltinMscomctlTypelib();
+    void dropCachedMscomctlTypelib();
+
 private:
     Diagnostics& diag_;
 
