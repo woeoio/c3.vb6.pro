@@ -67,6 +67,8 @@ $hostGet = Read-Text 'src\rtl\core\vb6forms\uc\detail\uc_hostmodel_getprop.inc'
 $gridC = Read-Text 'src\rtl\core\vb6forms\vb6forms_grid.c'
 $axC = Read-Text 'src\rtl\core\vb6forms\vb6forms_axcontainer.c'
 $rt = Read-Text 'tests\run_tests.ps1'
+$comBindInc = Read-Text 'src\backend\detail\expr\cgen_expr_call_com_bind.inc'
+$fixupInc = Read-Text 'src\backend\detail\expr\cgen_expr_call_builtin_fixup.inc'
 
 # ---- R1: member authority ----
 $wantMembers = @('load','unload','app','screen','clipboard','printer','printers',
@@ -211,9 +213,39 @@ foreach ($f in @('tests\b994_vb_boundaries\b994.vbp','tests\b994_vb_boundaries\M
 if (-not $rt.Contains('b994_vb_boundaries\b994.vbp')) { $bad += 'R9 fixture vbp not registered in tests/run_tests.ps1' }
 if (-not $rt.Contains('B994-LIC=2|Alpha.Lib=K1;Beta.Lib=K2;|True')) { $bad += 'R9 B994 expected output missing in tests/run_tests.ps1' }
 
+# ---- R10: b995 _Printer remaining optional members (KillDoc/PaintPicture/ScaleX/ScaleY/TextWidth/TextHeight) ----
+foreach ($d in @('void   vb6_Printer_KillDoc(void);','double vb6_Printer_TextWidth(BSTR text);','double vb6_Printer_TextHeight(BSTR text);','double vb6_Printer_ScaleX(double x, int32_t fromScale, int32_t toScale);','double vb6_Printer_ScaleY(double y, int32_t fromScale, int32_t toScale);','void   vb6_Printer_PaintPictureAt(int argc, void** argv);')) {
+    if (-not $rtlBuiltinH.Contains($d)) { $bad += ('R10 vb6rtl_builtin.h declaration missing: ' + $d) }
+}
+foreach ($d in @('void vb6_Printer_KillDoc(void) {','AbortDoc(g_printerDC);','static int vb6_Printer_MeasureText(BSTR text, int wantWidth)','double vb6_Printer_ScaleX(double x, int32_t fromScale, int32_t toScale) {','return vb6_ScaleUnitX(x, fromScale, toScale);','static void vb6_Printer_PaintPictureV(','void vb6_Printer_PaintPictureAt(int argc, void** argv) {')) {
+    if (-not $rtlSystem.Contains($d)) { $bad += ('R10 vb6rtl_system.c implementation missing: ' + $d) }
+}
+if (-not $rtlSystem.Contains('L"KillDoc", L"PaintPicture", L"ScaleX", L"ScaleY", L"TextWidth", L"TextHeight"')) { $bad += 'R10 Printer named dispatch table missing optional members' }
+if (-not $rtlSystem.Contains('case ND_PRINTER_KILLDOC:')) { $bad += 'R10 Printer KillDoc Invoke arm missing' }
+if (-not $rtlSystem.Contains('case ND_PRINTER_PAINT:')) { $bad += 'R10 Printer PaintPicture Invoke arm missing' }
+if (-not $rtlSystem.Contains('case ND_PRINTER_SCALEX:') -or -not $rtlSystem.Contains('case ND_PRINTER_SCALEY:')) { $bad += 'R10 Printer ScaleX/ScaleY Invoke arms missing' }
+if (-not $rtlSystem.Contains('case ND_PRINTER_TEXTW:') -or -not $rtlSystem.Contains('case ND_PRINTER_TEXTH:')) { $bad += 'R10 Printer TextWidth/TextHeight Invoke arms missing' }
+if (-not $rtlSystem.Contains('vb6_ndSetR4(out, vb6_Printer_ScaleX(')) { $bad += 'R10 Printer ScaleX Invoke must return R4 result' }
+if (-not $rtlSystem.Contains('vb6_Printer_TextWidth(s)') -or -not $rtlSystem.Contains('vb6_Printer_TextHeight(s)')) { $bad += 'R10 Printer TextWidth/TextHeight Invoke forwarding missing' }
+if (-not $rtlSystem.Contains('vb6_Printer_PaintPictureV(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]);')) { $bad += 'R10 Printer PaintPicture Invoke forwarding missing' }
+foreach ($d in @('if (memLower == "killdoc") { lastExpr_ = "vb6_Printer_KillDoc"; return; }','if (memLower == "textwidth") { lastExpr_ = "vb6_Printer_TextWidth"; return; }','if (memLower == "textheight") { lastExpr_ = "vb6_Printer_TextHeight"; return; }','if (memLower == "scalex") { lastExpr_ = "vb6_Printer_ScaleX"; return; }','if (memLower == "scaley") { lastExpr_ = "vb6_Printer_ScaleY"; return; }','if (memLower == "paintpicture") {')) {
+    if (-not $formInc.Contains($d)) { $bad += ('R10 static Printer.<member> mapping missing: ' + $d) }
+}
+if (-not $comBindInc.Contains('const bool ppIsPrinter = (comObjExpr_ == "Printer");')) { $bad += 'R10 PaintPicture com_bind Printer marker missing' }
+if (-not $comBindInc.Contains('vb6_Printer_PaintPictureAt(" + std::to_string(ppArgc)')) { $bad += 'R10 static Printer.PaintPicture sink call missing' }
+if (-not $utilType.Contains('{"vb6_Printer_TextWidth", {"BSTR"}}')) { $bad += 'R10 cgen_util_type Printer.TextWidth arg kind missing' }
+if (-not $utilType.Contains('{"vb6_Printer_ScaleX", {"double", "int32_t", "int32_t"}}')) { $bad += 'R10 cgen_util_type Printer.ScaleX arg kinds missing' }
+if (-not $fixupInc.Contains('const bool prnScale = callee.compare(0, 17, "vb6_Printer_Scale") == 0;')) { $bad += 'R10 Printer ScaleX omitted toScale default (ScaleMode=1) missing' }
+foreach ($f in @('tests\b995_printer_optional\b995.vbp','tests\b995_printer_optional\Mod995.bas','tests\b995_printer_optional\Shape995.bas')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { $bad += ('R10 fixture missing: ' + $f) }
+}
+if (-not $rt.Contains('b995_printer_optional\b995.vbp')) { $bad += 'R10 fixture vbp not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('b995_printer_optional_shape')) { $bad += 'R10 Shape995 codegen-note not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('B995-KD=True|True')) { $bad += 'R10 B995 expected output missing in tests/run_tests.ps1' }
+
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum, R9 remaining boundaries)"
+Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum, R9 remaining boundaries, R10 Printer optional members)"
 exit 0

@@ -1704,6 +1704,113 @@ void vb6_Printer_SetPrintQuality(int32_t quality) { g_printerPrintQuality = qual
 // 与 VB6 默认 ScaleMode = 1 (vbTwips) 同口径; 全语料没有写入点, 故只答常量。
 int32_t vb6_Printer_ScaleMode(void) { return 1; }
 
+// b995: _Printer optional members (KillDoc / TextWidth / TextHeight / ScaleX /
+// ScaleY / PaintPicture). Static Printer.<member> and the late-bound Invoke arm
+// both land on these.
+
+// KillDoc: abort the current print job immediately (VB6 "Immediately terminates the
+// current print job"). No DC / no started job => safe no-op (cert tests run without
+// opening a real job).
+void vb6_Printer_KillDoc(void) {
+    if (g_printerDC && g_printerStarted) {
+        AbortDoc(g_printerDC);
+        g_printerStarted = 0;
+    }
+    if (g_printerDC) { DeleteDC(g_printerDC); g_printerDC = NULL; }
+    g_printerCurrentX = 0;
+    g_printerCurrentY = 0;
+}
+
+// TextWidth/TextHeight: measure the string with the printer DC's current font and
+// return twips (Printer.ScaleMode default = 1). If no job DC exists yet, use a
+// temporary WINSPOOL DC WITHOUT StartDoc so measuring does not enqueue a spool job.
+static int vb6_Printer_MeasureText(BSTR text, int wantWidth) {
+    if (!text) return 0;
+    HDC dc = g_printerDC;
+    int ownDc = 0;
+    if (!dc) {
+        dc = CreateDCW(L"WINSPOOL", NULL, NULL, NULL);
+        if (!dc) return 0;
+        ownDc = 1;
+    }
+    SIZE sz = { 0, 0 };
+    GetTextExtentPoint32W(dc, text, SysStringLen(text), &sz);
+    int dpi = GetDeviceCaps(dc, wantWidth ? LOGPIXELSX : LOGPIXELSY);
+    if (dpi <= 0) dpi = 96;
+    if (ownDc) DeleteDC(dc);
+    return wantWidth ? (int)MulDiv(sz.cx, 1440, dpi) : (int)MulDiv(sz.cy, 1440, dpi);
+}
+double vb6_Printer_TextWidth(BSTR text) { return (double)vb6_Printer_MeasureText(text, 1); }
+double vb6_Printer_TextHeight(BSTR text) { return (double)vb6_Printer_MeasureText(text, 0); }
+
+// ScaleX/ScaleY: single conversion authority vb6_ScaleUnitX/Y (same as form/UC).
+double vb6_Printer_ScaleX(double x, int32_t fromScale, int32_t toScale) {
+    return vb6_ScaleUnitX(x, fromScale, toScale);
+}
+double vb6_Printer_ScaleY(double y, int32_t fromScale, int32_t toScale) {
+    return vb6_ScaleUnitY(y, fromScale, toScale);
+}
+
+// PaintPicture: destination x/y/w/h are Printer ScaleMode units (twips by default),
+// missing/zero width/height use the picture's natural HIMETRIC size, optional
+// source rect X2/Y2/W2/H2 are HIMETRIC (IPicture::Render y-up convention).
+static int vb6_Printer_TwipsToPx(double v, int dpi) {
+    double px = v * (double)dpi / 1440.0;
+    return (int)(px >= 0 ? px + 0.5 : px - 0.5);
+}
+static int vb6_Printer_VarPresents(const VARIANT* v) {
+    return v && v->vt != VT_ERROR && v->vt != VT_EMPTY;
+}
+static void vb6_Printer_PaintPictureV(const VARIANT* vPic,
+                                      const VARIANT* vx, const VARIANT* vy,
+                                      const VARIANT* vw, const VARIANT* vh,
+                                      const VARIANT* vx2, const VARIANT* vy2,
+                                      const VARIANT* vw2, const VARIANT* vh2) {
+    IPicture* pPic = NULL;
+    if (!vPic || vPic->vt != VT_DISPATCH || !vPic->pdispVal) return;
+    IUnknown* unk = (IUnknown*)vPic->pdispVal;
+    if (FAILED(unk->lpVtbl->QueryInterface(unk, &IID_IPicture, (void**)&pPic)) || !pPic)
+        return;
+    vb6_Printer_EnsureDC();
+    HDC dc = g_printerDC;
+    if (!dc) { pPic->lpVtbl->Release(pPic); return; }
+    int dpiX = GetDeviceCaps(dc, LOGPIXELSX); if (dpiX <= 0) dpiX = 96;
+    int dpiY = GetDeviceCaps(dc, LOGPIXELSY); if (dpiY <= 0) dpiY = 96;
+    OLE_XSIZE_HIMETRIC hmW = 0;
+    OLE_YSIZE_HIMETRIC hmH = 0;
+    pPic->lpVtbl->get_Width(pPic, &hmW);
+    pPic->lpVtbl->get_Height(pPic, &hmH);
+    int x = 0, y = 0, w = 0, h = 0;
+    if (vb6_Printer_VarPresents(vx)) x = vb6_Printer_TwipsToPx(vb6_VariantToDouble(*(const vb6_VARIANT*)vx), dpiX);
+    if (vb6_Printer_VarPresents(vy)) y = vb6_Printer_TwipsToPx(vb6_VariantToDouble(*(const vb6_VARIANT*)vy), dpiY);
+    if (vb6_Printer_VarPresents(vw)) w = vb6_Printer_TwipsToPx(vb6_VariantToDouble(*(const vb6_VARIANT*)vw), dpiX);
+    if (vb6_Printer_VarPresents(vh)) h = vb6_Printer_TwipsToPx(vb6_VariantToDouble(*(const vb6_VARIANT*)vh), dpiY);
+    if (w <= 0) w = MulDiv((int)hmW, dpiX, 2540);
+    if (h <= 0) h = MulDiv((int)hmH, dpiY, 2540);
+    int swHm = (int)hmW, shHm = (int)hmH;
+    int sxHm = 0, syHm = (int)hmH;
+    if (vb6_Printer_VarPresents(vw2)) {
+        int t = (int)vb6_VariantToDouble(*(const vb6_VARIANT*)vw2);
+        if (t > 0) swHm = t;
+    }
+    if (vb6_Printer_VarPresents(vh2)) {
+        int t = (int)vb6_VariantToDouble(*(const vb6_VARIANT*)vh2);
+        if (t > 0) shHm = t;
+    }
+    if (vb6_Printer_VarPresents(vx2)) sxHm = (int)vb6_VariantToDouble(*(const vb6_VARIANT*)vx2);
+    if (vb6_Printer_VarPresents(vy2)) syHm = (int)hmH - (int)vb6_VariantToDouble(*(const vb6_VARIANT*)vy2);
+    pPic->lpVtbl->Render(pPic, dc, x, y, w, h,
+                         (OLE_XPOS_HIMETRIC)sxHm, (OLE_YPOS_HIMETRIC)syHm,
+                         (OLE_XSIZE_HIMETRIC)swHm, (OLE_YSIZE_HIMETRIC)(-shHm), NULL);
+    pPic->lpVtbl->Release(pPic);
+}
+void vb6_Printer_PaintPictureAt(int argc, void** argv) {
+    if (argc < 1 || !argv) return;
+    const VARIANT* a[9] = { NULL };
+    for (int i = 0; i < 9 && i < argc; i++) a[i] = (const VARIANT*)argv[i];
+    vb6_Printer_PaintPictureV(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]);
+}
+
 // ============================================================
 // P18-C: Forms 集合
 // ============================================================
@@ -1931,6 +2038,10 @@ static void* vb6_ndObj(const VARIANT* v) {
 static void vb6_ndSetI4(VARIANT* out, int32_t v) {
     if (out) { out->vt = VT_I4; out->lVal = (LONG)v; }
 }
+/* b995: R4 (Single) result for TextWidth/TextHeight/ScaleX/ScaleY (typelib return R4) */
+static void vb6_ndSetR4(VARIANT* out, double v) {
+    if (out) { out->vt = VT_R4; out->fltVal = (float)v; }
+}
 static void vb6_ndSetPtr(VARIANT* out, void* p) {
     if (!out) return;
 #if defined(_WIN64) || defined(__x86_64__)
@@ -2052,12 +2163,20 @@ void* vb6_Screen_Dispatch(void) {
 #define ND_PRINTER_CIRCLE      18
 #define ND_PRINTER_POINT       19
 #define ND_PRINTER_CLS         20
+/* b995: remaining _Printer optional members in late-bound Invoke */
+#define ND_PRINTER_KILLDOC     21
+#define ND_PRINTER_PAINT       22
+#define ND_PRINTER_SCALEX      23
+#define ND_PRINTER_SCALEY      24
+#define ND_PRINTER_TEXTW       25
+#define ND_PRINTER_TEXTH       26
 
 static const wchar_t* const kPrinterDispNames[] = {
     L"", L"Print", L"EndDoc", L"NewPage", L"Width", L"Height",
     L"CurrentX", L"CurrentY", L"hDC", L"DeviceName", L"Port",
     L"Copies", L"PrintQuality", L"ScaleMode", L"DrawWidth", L"ForeColor",
-    L"PSet", L"Line", L"Circle", L"Point", L"Cls"
+    L"PSet", L"Line", L"Circle", L"Point", L"Cls",
+    L"KillDoc", L"PaintPicture", L"ScaleX", L"ScaleY", L"TextWidth", L"TextHeight"
 };
 
 static HRESULT printerDispInvoke(void* self, DISPID id, WORD wFlags,
@@ -2159,6 +2278,56 @@ static HRESULT printerDispInvoke(void* self, DISPID id, WORD wFlags,
         /* 与静态 `Printer.Cls` 同一出口 (画布表 cls@Printer -> vb6_Printer_EndDoc) */
         vb6_Printer_EndDoc();
         return S_OK;
+    /* b995: _Printer remaining optional members (also mapped statically on the
+       Printer.<member> member-access path). Arg layout follows the flattened
+       late-bound call: Picture, X1, Y1, [Width1], [Height1], [X2], [Y2], [Width2],
+       [Height2], [Opcode]. Optional slots are absent/NULL/VT_ERROR/VT_EMPTY. */
+    case ND_PRINTER_KILLDOC:
+        vb6_Printer_KillDoc();
+        return S_OK;
+    case ND_PRINTER_PAINT: {
+        const VARIANT* a[9] = { NULL };
+        UINT n = pdp ? pdp->cArgs : 0;
+        for (UINT i = 0; i < 9 && i < n; i++) a[i] = vb6_ndArg(pdp, i);
+        vb6_Printer_PaintPictureV(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]);
+        return S_OK;
+    }
+    case ND_PRINTER_SCALEX: {
+        const VARIANT* aw = vb6_ndArg(pdp, 0);
+        const VARIANT* af = vb6_ndArg(pdp, 1);
+        const VARIANT* at = vb6_ndArg(pdp, 2);
+        /* VB6: omitted fromScale defaults to HIMETRIC(8); omitted toScale defaults
+           to the object ScaleMode (Printer default = 1 twips). */
+        int32_t from = vb6_ndPresent(af) ? vb6_ndLong(af) : 8;
+        int32_t to = vb6_ndPresent(at) ? vb6_ndLong(at) : vb6_Printer_ScaleMode();
+        vb6_ndSetR4(out, vb6_Printer_ScaleX(vb6_ndDouble(aw), from, to));
+        return S_OK;
+    }
+    case ND_PRINTER_SCALEY: {
+        const VARIANT* ah = vb6_ndArg(pdp, 0);
+        const VARIANT* af = vb6_ndArg(pdp, 1);
+        const VARIANT* at = vb6_ndArg(pdp, 2);
+        int32_t from = vb6_ndPresent(af) ? vb6_ndLong(af) : 8;
+        int32_t to = vb6_ndPresent(at) ? vb6_ndLong(at) : vb6_Printer_ScaleMode();
+        vb6_ndSetR4(out, vb6_Printer_ScaleY(vb6_ndDouble(ah), from, to));
+        return S_OK;
+    }
+    case ND_PRINTER_TEXTW: {
+        int owned = 0;
+        BSTR s = vb6_ndArgBstr(vb6_ndArg(pdp, 0), &owned);
+        double r = vb6_Printer_TextWidth(s);
+        if (owned && s) SysFreeString(s);
+        vb6_ndSetR4(out, r);
+        return S_OK;
+    }
+    case ND_PRINTER_TEXTH: {
+        int owned = 0;
+        BSTR s = vb6_ndArgBstr(vb6_ndArg(pdp, 0), &owned);
+        double r = vb6_Printer_TextHeight(s);
+        if (owned && s) SysFreeString(s);
+        vb6_ndSetR4(out, r);
+        return S_OK;
+    }
     default:
         return DISP_E_MEMBERNOTFOUND;
     }

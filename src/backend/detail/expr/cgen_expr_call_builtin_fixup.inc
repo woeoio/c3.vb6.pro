@@ -40,7 +40,10 @@
         && args.size() < 3) {
         std::string s0 = args.size() > 0 ? args[0] : std::string("0");
         std::string s1 = args.size() > 1 ? args[1] : std::string("8");
-        std::string s2 = args.size() > 2 ? args[2] : std::string("3");
+        // b995: Printer.ScaleX/ScaleY omitted toScale = Printer.ScaleMode (1 twips)
+        // (VB6: if toscale is omitted, the ScaleMode of the object is assumed).
+        const bool prnScale = callee.compare(0, 17, "vb6_Printer_Scale") == 0;
+        std::string s2 = args.size() > 2 ? args[2] : (prnScale ? std::string("1") : std::string("3"));
         argList = s0 + ", " + s1 + ", " + s2;
         args.clear();
     }

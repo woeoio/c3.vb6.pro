@@ -3,6 +3,7 @@
 // (re-embed touch b988: VBA library additions - CVDate/IMEStatus/MacID/MacScript/Calendar + CallByName VbCallType values)
 // (re-embed touch b990: VB library (vb6.olb) - VB.<member> lowering/Licenses collection/VB.Global full VBGlobal dispatch + 64-bit pointer width: App.hInstance/hWnd/hDC/hInstance Variant VT_I8, Screen.ActiveControl/ActiveForm, LongPtr COM pack & VarCmp, Clipboard.GetData/StdPicture.Handle) + b992 VB.Global late-bound Screen/Printer/Forms/Printers dispatch objects (x64 VT_I8 handles)
 // (re-embed touch b993: Forms/Printers `_NewEnum` IEnumVARIANT (DISPID -4) in vb6rtl_system.c - VB.Global late-bound For Each over g.Forms / g.Printers)
+// (re-embed touch b995: _Printer optional members KillDoc/PaintPicture/ScaleX/ScaleY/TextWidth/TextHeight in static Printer.<member> mapping and late-bound Invoke)
 // (re-embed touch b994: VB boundary fixes - Licenses._NewEnum, Printer late-bound PSet/Line/Circle/Point/Cls, raw Set x=Screen/Printer/Printers IDispatch singletons, Printers.Count/Item via EnumPrintersW + per-index Printer objects)
 // 2026-12-10 (b734 第三十三刀): ScaleWidth / ScaleHeight 的出口型别 int32_t → **float**
 //   (VB6 里它们是 Single) —— 强类型那一路 (vb6_VariantFromValue 按 C 类型分派) 与宿主模型

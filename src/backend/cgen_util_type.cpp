@@ -1602,6 +1602,12 @@ std::string CCodeGen::builtinNoParamTableFormalCType(const std::string& callee, 
         // 此前这一位没有登记 ⇒ 裸送 float ⇒ C2440 (ucSlider.c TextW = ...)。
         {"vb6_UserControl_TextWidth", {"BSTR"}},
         {"vb6_UserControl_TextHeight", {"BSTR"}},
+        // b995: Printer static TextWidth/TextHeight/ScaleX/ScaleY (RTL prototypes
+        // in vb6rtl_builtin.h) so Variant/numeric actuals convert to the right C type.
+        {"vb6_Printer_TextWidth", {"BSTR"}},
+        {"vb6_Printer_TextHeight", {"BSTR"}},
+        {"vb6_Printer_ScaleX", {"double", "int32_t", "int32_t"}},
+        {"vb6_Printer_ScaleY", {"double", "int32_t", "int32_t"}},
         // b976 (AnimatedChart): `UserControl.Print (X)` (X As Long) —— RTL 原型
         // `void vb6_UserControl_Print(BSTR)`; 没这一行时数值实参裸递当 BSTR 指针 (X=0 ⇒ NULL)。
         {"vb6_UserControl_Print", {"BSTR"}},
@@ -2581,6 +2587,8 @@ std::string CCodeGen::getRuntimeParamCType(const std::string& funcName, size_t p
         // 提取 → 传入 GetTextExtentPoint32W/字符串 API 崩溃. 注册 BSTR 形参.
         {"vb6_UserControl_TextWidth",      {"BSTR"}},
         {"vb6_UserControl_TextHeight",     {"BSTR"}},
+        {"vb6_Printer_TextWidth",          {"BSTR"}},
+        {"vb6_Printer_TextHeight",         {"BSTR"}},
         // 账 #196: 控件那一对（Form / PictureBox 的 .TextWidth/.TextHeight）同一条规矩 ——
         // 第一个实参是句柄(void*)，第二个必须是 BSTR；实参是 Variant 时缺这条就
         // 把 vb6_VARIANT 结构体裸传给 GetTextExtentPoint32W ⇒ 崩（Fix 113 记的那一味）。

@@ -211,6 +211,8 @@ vb6_Open|0	0	handoff-reads:vb6_path_from	0	open	BSTR
 vb6_PA_SetBSTR|2	0		0	open	BSTR
 vb6_Print|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Printer_Print|0	0		0	open	BSTR
+vb6_Printer_TextHeight|0	0	handoff-reads:vb6_Printer_MeasureText	0	open	BSTR
+vb6_Printer_TextWidth|0	0	handoff-reads:vb6_Printer_MeasureText	0	open	BSTR
 vb6_PrintText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_RaiseError|1	1	store	0	open	BSTR
 vb6_RawArgCur_V|0	0	handoff-to-plain:vb6_CurrencyScale	0	open	VARIANT

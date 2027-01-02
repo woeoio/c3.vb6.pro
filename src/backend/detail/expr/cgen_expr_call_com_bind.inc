@@ -65,7 +65,9 @@
         // (ucSegmentedControl11_ItemClick 的 Solid/Transparent 整段被截断)。
         // VB6 这里是明确的内建方法, 直接发 RTL 入口 (argv 与宿主 call 臂同形:
         // vb6_VARIANT* 顺序参数)。
-        if ((comObjExpr_.find("vb6_hwnd_") == 0 || comObjExpr_ == "vb6_UserControl_hWnd")
+        const bool ppIsPrinter = (comObjExpr_ == "Printer");
+        if (((comObjExpr_.find("vb6_hwnd_") == 0 || comObjExpr_ == "vb6_UserControl_hWnd")
+             || ppIsPrinter)
             && Symbol::toLower(comMemberName_) == "paintpicture"
             && !node.positional.empty()) {
             // 先把接收者摘下来、把 marker 消费掉, 再求值实参 —— 否则递归访问
@@ -86,8 +88,13 @@
             std::string ppArray = "(void*[]){";
             for (int32_t i = 0; i < ppArgc; i++) { if (i > 0) ppArray += ", "; ppArray += ppArgs[i]; }
             ppArray += "}";
-            lastExpr_ = "vb6_FormPaintPictureAt((void*)" + ppObj + ", "
-                      + std::to_string(ppArgc) + ", " + ppArray + ")";
+            /* b995: Printer.PaintPicture -> argc/argv sink on the printer DC
+               (no receiver arg; shared with the late-bound Invoke arm). */
+            lastExpr_ = ppIsPrinter
+                      ? ("vb6_Printer_PaintPictureAt(" + std::to_string(ppArgc)
+                         + ", " + ppArray + ")")
+                      : ("vb6_FormPaintPictureAt((void*)" + ppObj + ", "
+                         + std::to_string(ppArgc) + ", " + ppArray + ")");
             return;
         }
         // ActiveX控件COM属性: 先获取属性对象, 再用Item(idx)索引

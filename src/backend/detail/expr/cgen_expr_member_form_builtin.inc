@@ -726,6 +726,22 @@
             // File_PrintXP.frm:422/423 `Me.ScaleX(Printer.Width, Printer.ScaleMode, vbInches)`
             // —— 源量纲。同一族 (void* 上取字段 = C2224), 走具名读出口。
             if (memLower == "scalemode") { lastExpr_ = "vb6_Printer_ScaleMode()"; return; }
+            // b995: _Printer remaining optional members (static Printer.<member>).
+            // Previously fell through to `vb6_Printer_Object().TextWidth(...)` (C2224).
+            if (memLower == "killdoc") { lastExpr_ = "vb6_Printer_KillDoc"; return; }
+            if (memLower == "textwidth") { lastExpr_ = "vb6_Printer_TextWidth"; return; }
+            if (memLower == "textheight") { lastExpr_ = "vb6_Printer_TextHeight"; return; }
+            if (memLower == "scalex") { lastExpr_ = "vb6_Printer_ScaleX"; return; }
+            if (memLower == "scaley") { lastExpr_ = "vb6_Printer_ScaleY"; return; }
+            if (memLower == "paintpicture") {
+                comObjExpr_ = "Printer";
+                comMemberName_ = node.memberName;
+                isComMarker_ = true;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                lastExpr_ = "Printer";
+                return;
+            }
         }
 
         // C2224: Printers 集合的 Count。元素 Printers(i) 由 callee_ident 发

@@ -8944,6 +8944,48 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-Vbp 'b994_vb_boundaries' "$Tests\b994_vb_boundaries\b994.vbp" $b994Expected
     Test-Vbp 'b994_vb_boundaries_x86' "$Tests\b994_vb_boundaries\b994.vbp" $b994Expected -Arch "x86"
+    # b995: _Printer remaining optional members (ai/120 section 8 boundary 3):
+    # KillDoc/PaintPicture/ScaleX/ScaleY/TextWidth/TextHeight - static Printer.<member>
+    # mapping (previously emitted vb6_Printer_Object().TextWidth -> C2224) and
+    # late-bound Invoke dispatch (o.<member> / VB.Global.Printer.<member>).
+    $b995Expected = @(
+        "B995-KD=True|True",
+        "B995-TW=True|True|True",
+        "B995-TH=True|True|True",
+        "B995-GTW=True|True",
+        "B995-SX=True|True|True",
+        "B995-SY=True|True|True",
+        "B995-SXDEF=True|True|True",
+        "B995-SYDEF=True|True|True",
+        "B995-PIC=True",
+        "B995-PP=True",
+        "B995-PPL=True",
+        "B995-PPG=True",
+        "B995-KD2=True",
+        "B995-DONE"
+    )
+    Test-Vbp 'b995_printer_optional' "$Tests\b995_printer_optional\b995.vbp" $b995Expected
+    Test-Vbp 'b995_printer_optional_x86' "$Tests\b995_printer_optional\b995.vbp" $b995Expected -Arch "x86"
+    Test-CodegenNote "b995_printer_optional_shape" @("$Tests\b995_printer_optional\Shape995.bas") @(
+        'vb6_Printer_TextWidth(',
+        'vb6_Printer_TextHeight(',
+        'vb6_Printer_KillDoc();',
+        'vb6_Printer_ScaleX(1440, 1, 3)',
+        'vb6_Printer_ScaleY(1440, 1, 3)',
+        'vb6_Printer_PaintPictureAt(3, (void*[]){',
+        'L"TextWidth"',
+        'L"TextHeight"',
+        'L"KillDoc"',
+        'L"ScaleX"',
+        'L"ScaleY"',
+        'L"PaintPicture"'
+    ) @(
+        'vb6_Printer_Object().TextWidth',
+        'vb6_Printer_Object().TextHeight',
+        'vb6_Printer_Object().KillDoc',
+        'vb6_Printer_Object().ScaleX',
+        'vb6_Printer_Object().PaintPicture'
+    )
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204

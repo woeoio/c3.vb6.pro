@@ -750,6 +750,18 @@ void    vb6_Printer_SetPrintQuality(int32_t quality);
 // 源量纲 (Width/Height 是 twips, 与 VB6 默认 ScaleMode = 1 一致)。全语料无写入点。
 int32_t vb6_Printer_ScaleMode(void);
 
+// b995: _Printer optional members (static Printer.<member> mapping + late-bound
+// Printer IDispatch dispatch). TextWidth/TextHeight measure with the printer font
+// and return twips (Printer.ScaleMode default = 1); ScaleX/ScaleY share the single
+// vb6_ScaleUnitX/Y unit-conversion authority; KillDoc aborts a started print job;
+// PaintPictureAt is the argv-style sink shared with the late-bound Invoke arm.
+void   vb6_Printer_KillDoc(void);
+double vb6_Printer_TextWidth(BSTR text);
+double vb6_Printer_TextHeight(BSTR text);
+double vb6_Printer_ScaleX(double x, int32_t fromScale, int32_t toScale);
+double vb6_Printer_ScaleY(double y, int32_t fromScale, int32_t toScale);
+void   vb6_Printer_PaintPictureAt(int argc, void** argv);
+
 // P18-C: Forms 集合
 int32_t vb6_Forms_Count(void);
 void*  vb6_Forms_Item(int32_t index);  // 0-based
