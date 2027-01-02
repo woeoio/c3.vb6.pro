@@ -19,6 +19,10 @@
 #include <stdlib.h>   /* malloc, free */
 #include <oleauto.h>  /* SysAllocString, BSTR */
 #include <olectl.h>   /* IPicture, OleLoadPicture, OLE_HANDLE */
+#include <math.h>     /* b999: floor() for separable tap weights */
+#ifdef _MSC_VER
+#include <emmintrin.h>  /* b999: SSE2 separable resampler */
+#endif
 #include "vb6rtl_variant.h"   /* 账 <438>: vb6_VARIANT (窗体 PaintPicture 形参) */
 
 /* Fix P-BMP-3D: vb6rtl_com.c 提供的 Picture 注册表。不直接 include
@@ -675,9 +679,15 @@ static void vb6_FPP_naturalSizeOnDc(IPicture* pPic, HDC dc, int* outW, int* outH
  *              top-down DIB (master); never touch IPicture again.
  *     zoom   - resample master -> single target-size cache.
  *     paint  - BitBlt 1:1 from cache + scroll offset (zero per-frame scaling).
- *   Quality tiers: 0=fast (COLORONCOLOR), 1=HALFTONE baseline,
- *                  2=GDI+ HighQualityBicubic (software, deterministic),
+ *   Quality tiers: 0=fast (SSE2 bilinear / COLORONCOLOR fallback),
+ *                  1=HALFTONE baseline,
+ *                  2=GDI+ HighQualityBicubic or SSE2 Catmull-Rom bicubic
+ *                    (zero-dependency software fallback, never HALFTONE
+ *                     when SSE2 is present),
  *                  3=nearest neighbour (exact integer 2x/3x pixel art).
+ *   b999 additions: 8-slot LRU resampled cache keyed by (size, quality,
+ *     source sub-rect); source fingerprint detects in-place pixel edits
+ *     on the same IPicture handle and re-decodes the master.
  *   Interaction: continuous zoom inside 150ms uses fast; a 160ms one-shot
  *   timer refines to high quality when zooming pauses.
  * ============================================================ */
@@ -687,19 +697,42 @@ static void vb6_FPP_naturalSizeOnDc(IPicture* pPic, HDC dc, int* outW, int* outH
 #define VB6_ZOOM_Q_HALFTONE  1
 #define VB6_ZOOM_Q_HIGH      2
 #define VB6_ZOOM_Q_NEAREST   3
+#define VB6_ZOOM_MAX_CACHE   8
+#define VB6_ZOOM_MAX_TAPS   4
+#define VB6_ZOOM_WQP     1024
+
+typedef struct vb6_ZoomCacheSlot {
+    HBITMAP bmp;        /* resampled 32bpp top-down DIB */
+    int w, h, q;
+    int srcX, srcY, srcW, srcH;
+    DWORD lastUse;
+} vb6_ZoomCacheSlot;
+
+typedef struct vb6_ZoomTap {
+    int idx[VB6_ZOOM_MAX_TAPS];
+    short w[VB6_ZOOM_MAX_TAPS];
+} vb6_ZoomTap;
 
 typedef struct vb6_ZoomRaster {
     void* srcPic;        /* IPicture* identity (lifetime owned by VB6_IPicture) */
     HBITMAP master;      /* 32bpp top-down DIB, native pixel size */
+    void* masterBits;    /* writable DIB bits for software resampler */
     int natW, natH, masterBpp;
     int hasAlpha;
-    HBITMAP cache;       /* resampled 32bpp top-down DIB */
+    HBITMAP cache;       /* active slot bmp (mirror for 1:1 BitBlt) */
     int cacheW, cacheH, cacheQ;
     int srcX, srcY, srcW, srcH;
     int dstW, dstH, useScroll;
     int scrollX, scrollY;
     DWORD lastZoomMs;
     int pendingHigh;
+    /* b999: multi-tier LRU cache + source-pixel fingerprint */
+    vb6_ZoomCacheSlot slots[VB6_ZOOM_MAX_CACHE];
+    int activeSlot, useClock, lastCacheHit, lastSseTaps;
+    int cacheHits, cacheMisses, redecs;
+    void* sigHandle;
+    int sigW, sigH, sigChecked;
+    unsigned sigHash;
 } vb6_ZoomRaster;
 
 typedef struct vb6_GdiplusStartupInputT {
@@ -740,6 +773,7 @@ static struct {
 
 static void vb6_ZoomGdiPlusInit(void) {
     HMODULE h;
+    if (getenv("C3_NO_ZOOM_GDIPLUS")) return;
     if (g_vb6ZoomGdiPlus.probed) return;
     g_vb6ZoomGdiPlus.probed = 1;
     h = LoadLibraryW(L"gdiplus.dll");
@@ -779,6 +813,295 @@ static HBITMAP vb6_ZoomMakeDib(int w, int h, void** outBits) {
     return CreateDIBSection(NULL, &bmi, DIB_RGB_COLORS, outBits, NULL, 0);
 }
 
+/* b999: 8-slot LRU resampled-cache helpers. */
+static void vb6_ZoomClearCaches(vb6_ZoomRaster* r) {
+    int i;
+    if (!r) return;
+    for (i = 0; i < VB6_ZOOM_MAX_CACHE; i++) {
+        if (r->slots[i].bmp) { DeleteObject(r->slots[i].bmp); r->slots[i].bmp = NULL; }
+    }
+    memset(r->slots, 0, sizeof(r->slots));
+    r->cache = NULL;
+    r->cacheW = 0;
+    r->cacheH = 0;
+    r->cacheQ = -1;
+    r->activeSlot = -1;
+}
+
+static int vb6_ZoomFindCache(vb6_ZoomRaster* r, int w, int h, int q,
+                             int sx, int sy, int sw, int sh) {
+    int i;
+    for (i = 0; i < VB6_ZOOM_MAX_CACHE; i++) {
+        vb6_ZoomCacheSlot* sl = &r->slots[i];
+        if (sl->bmp && sl->w == w && sl->h == h && sl->q == q
+            && sl->srcX == sx && sl->srcY == sy && sl->srcW == sw && sl->srcH == sh) {
+            sl->lastUse = ++r->useClock;
+            r->cache = sl->bmp;
+            r->cacheW = w;
+            r->cacheH = h;
+            r->cacheQ = q;
+            r->activeSlot = i;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int vb6_ZoomPutCache(vb6_ZoomRaster* r, HBITMAP bmp, int q,
+                            int sx, int sy, int sw, int sh) {
+    int i, victim = 0;
+    DWORD oldest = 0xFFFFFFFFu;
+    for (i = 0; i < VB6_ZOOM_MAX_CACHE; i++) {
+        if (!r->slots[i].bmp) { victim = i; oldest = 0; break; }
+        if (r->slots[i].lastUse < oldest) { oldest = r->slots[i].lastUse; victim = i; }
+    }
+    if (r->slots[victim].bmp) DeleteObject(r->slots[victim].bmp);
+    r->slots[victim].bmp = bmp;
+    r->slots[victim].w = r->cacheW;
+    r->slots[victim].h = r->cacheH;
+    r->slots[victim].q = q;
+    r->slots[victim].srcX = sx;
+    r->slots[victim].srcY = sy;
+    r->slots[victim].srcW = sw;
+    r->slots[victim].srcH = sh;
+    r->slots[victim].lastUse = ++r->useClock;
+    r->cache = bmp;
+    r->cacheQ = q;
+    r->activeSlot = victim;
+    return 1;
+}
+
+static int vb6_ZoomSse2Available(void) {
+    static int state = -1;
+    if (state < 0) {
+#if defined(_M_X64) || defined(_M_AMD64)
+        state = 1;
+#else
+        HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+        BOOL (WINAPI *pf)(DWORD) = NULL;
+        if (k32) pf = (BOOL (WINAPI *)(DWORD))(void*)GetProcAddress(k32, "IsProcessorFeaturePresent");
+        state = (pf && pf(10 /*PF_XMMI64_INSTRUCTIONS_AVAILABLE*/)) ? 1 : 0;
+#endif
+        if (getenv("C3_NO_ZOOM_SSE")) state = 0;
+    }
+    return state;
+}
+
+static double vb6_ZoomMapCoord(int dst, int dstCount, int srcCount) {
+    double c = (dst + 0.5) * ((double)srcCount / (double)dstCount) - 0.5;
+    if (c < 0.0) c = 0.0;
+    if (c > (double)(srcCount - 1)) c = (double)(srcCount - 1);
+    return c;
+}
+
+/* Q10 separable weights: taps=2 bilinear, taps=4 Catmull-Rom (a=-0.5). */
+static void vb6_ZoomMakeTaps(double coord, int count, int taps, vb6_ZoomTap* out) {
+    int k;
+    int base = (int)floor(coord);
+    double t = coord - base;
+    double t2 = t * t;
+    double t3 = t2 * t;
+    for (k = 0; k < taps; k++) {
+        int idx;
+        double w;
+        if (taps == 2) {
+            idx = (k == 0) ? base : (base + 1);
+            w = (k == 0) ? (1.0 - t) : t;
+        } else {
+            idx = base + k - 1;
+            if (k == 0)      w = -0.5 * t3 + t2 - 0.5 * t;
+            else if (k == 1) w =  1.5 * t3 - 2.5 * t2 + 1.0;
+            else if (k == 2) w = -1.5 * t3 + 2.0 * t2 + 0.5 * t;
+            else             w =  0.5 * t3 - 0.5 * t2;
+        }
+        if (idx < 0) idx = 0;
+        if (idx >= count) idx = count - 1;
+        out->idx[k] = idx;
+        out->w[k] = (short)(int)(w * VB6_ZOOM_WQP + (w >= 0 ? 0.5 : -0.5));
+    }
+}
+
+/* Zero-dependency SSE2 separable resampler on premultiplied 32bpp BGRA.
+ * Returns 0 on unsupported CPU / oversized intermediate / allocation failure. */
+static int vb6_ZoomResampleSSE2(int taps, const unsigned char* srcBits,
+                                int sw, int sh, int srcX, int srcY, int srcW, int srcH,
+                                unsigned char* dstBits, int dw, int dh) {
+    vb6_ZoomTap *xt, *yt;
+    unsigned char* tmp;
+    size_t tmpBytes;
+    int x, y, k;
+#ifdef _MSC_VER
+    const __m128i zero = _mm_setzero_si128();
+#endif
+    if (!vb6_ZoomSse2Available() || !srcBits || !dstBits
+        || dw <= 0 || dh <= 0 || srcW <= 0 || srcH <= 0
+        || taps < 2 || taps > VB6_ZOOM_MAX_TAPS) return 0;
+    tmpBytes = (size_t)dw * (size_t)srcH * 4;
+    if (tmpBytes > 64u * 1024u * 1024u) return 0;
+    xt = (vb6_ZoomTap*)malloc((size_t)dw * sizeof(*xt));
+    yt = (vb6_ZoomTap*)malloc((size_t)dh * sizeof(*yt));
+    tmp = (unsigned char*)malloc(tmpBytes);
+    if (!xt || !yt || !tmp) { free(xt); free(yt); free(tmp); return 0; }
+    for (x = 0; x < dw; x++)
+        vb6_ZoomMakeTaps(vb6_ZoomMapCoord(x, dw, srcW), srcW, taps, &xt[x]);
+    for (y = 0; y < dh; y++)
+        vb6_ZoomMakeTaps(vb6_ZoomMapCoord(y, dh, srcH), srcH, taps, &yt[y]);
+
+    /* Pass 1: horizontal (source sub-rect -> dw x srcH). */
+    for (y = 0; y < srcH; y++) {
+        const unsigned char* srow = srcBits + ((size_t)(srcY + y) * sw + srcX) * 4;
+        unsigned char* trow = tmp + (size_t)y * dw * 4;
+        for (x = 0; x + 4 <= dw; x += 4) {
+#ifdef _MSC_VER
+            __m128i accLo = _mm_setzero_si128();
+            __m128i accHi = _mm_setzero_si128();
+            for (k = 0; k < taps; k++) {
+                __m128i p = _mm_setr_epi32(
+                    *(const int*)(srow + (size_t)xt[x + 0].idx[k] * 4),
+                    *(const int*)(srow + (size_t)xt[x + 1].idx[k] * 4),
+                    *(const int*)(srow + (size_t)xt[x + 2].idx[k] * 4),
+                    *(const int*)(srow + (size_t)xt[x + 3].idx[k] * 4));
+                __m128i wLo = _mm_setr_epi16(xt[x + 0].w[k], xt[x + 0].w[k],
+                                             xt[x + 0].w[k], xt[x + 0].w[k],
+                                             xt[x + 1].w[k], xt[x + 1].w[k],
+                                             xt[x + 1].w[k], xt[x + 1].w[k]);
+                __m128i wHi = _mm_setr_epi16(xt[x + 2].w[k], xt[x + 2].w[k],
+                                             xt[x + 2].w[k], xt[x + 2].w[k],
+                                             xt[x + 3].w[k], xt[x + 3].w[k],
+                                             xt[x + 3].w[k], xt[x + 3].w[k]);
+                accLo = _mm_add_epi16(accLo, _mm_mullo_epi16(_mm_unpacklo_epi8(p, zero), wLo));
+                accHi = _mm_add_epi16(accHi, _mm_mullo_epi16(_mm_unpackhi_epi8(p, zero), wHi));
+            }
+            _mm_storeu_si128((__m128i*)(trow + x * 4),
+                _mm_packus_epi16(_mm_srai_epi16(accLo, 10), _mm_srai_epi16(accHi, 10)));
+#else
+            for (k = 0; k < 4; k++) trow[(x + k) * 4] = 0;
+#endif
+        }
+        for (; x < dw; x++) {
+            int c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+            for (k = 0; k < taps; k++) {
+                const unsigned char* p = srow + (size_t)xt[x].idx[k] * 4;
+                int w = xt[x].w[k];
+                c0 += p[0] * w; c1 += p[1] * w;
+                c2 += p[2] * w; c3 += p[3] * w;
+            }
+            trow[x * 4 + 0] = (unsigned char)((c0 + 512) >> 10);
+            trow[x * 4 + 1] = (unsigned char)((c1 + 512) >> 10);
+            trow[x * 4 + 2] = (unsigned char)((c2 + 512) >> 10);
+            trow[x * 4 + 3] = (unsigned char)((c3 + 512) >> 10);
+        }
+    }
+
+    /* Pass 2: vertical (dw x srcH -> dw x dh). */
+    for (y = 0; y < dh; y++) {
+        unsigned char* drow = dstBits + (size_t)y * dw * 4;
+        for (x = 0; x + 4 <= dw; x += 4) {
+#ifdef _MSC_VER
+            __m128i accLo = _mm_setzero_si128();
+            __m128i accHi = _mm_setzero_si128();
+            for (k = 0; k < taps; k++) {
+                __m128i p = _mm_loadu_si128(
+                    (const __m128i*)(tmp + (size_t)yt[y].idx[k] * dw * 4 + x * 4));
+                __m128i w = _mm_set1_epi16(yt[y].w[k]);
+                accLo = _mm_add_epi16(accLo, _mm_mullo_epi16(_mm_unpacklo_epi8(p, zero), w));
+                accHi = _mm_add_epi16(accHi, _mm_mullo_epi16(_mm_unpackhi_epi8(p, zero), w));
+            }
+            _mm_storeu_si128((__m128i*)(drow + x * 4),
+                _mm_packus_epi16(_mm_srai_epi16(accLo, 10), _mm_srai_epi16(accHi, 10)));
+#else
+            for (k = 0; k < 16; k++) drow[x * 4 + k] = 0;
+#endif
+        }
+        for (; x < dw; x++) {
+            int c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+            for (k = 0; k < taps; k++) {
+                const unsigned char* p = tmp + (size_t)yt[y].idx[k] * dw * 4 + x * 4;
+                int w = yt[y].w[k];
+                c0 += p[0] * w; c1 += p[1] * w;
+                c2 += p[2] * w; c3 += p[3] * w;
+            }
+            drow[x * 4 + 0] = (unsigned char)((c0 + 512) >> 10);
+            drow[x * 4 + 1] = (unsigned char)((c1 + 512) >> 10);
+            drow[x * 4 + 2] = (unsigned char)((c2 + 512) >> 10);
+            drow[x * 4 + 3] = (unsigned char)((c3 + 512) >> 10);
+        }
+    }
+    free(xt); free(yt); free(tmp);
+    return 1;
+}
+
+/* b999: 4x4 grid sample of the source GDI bitmap detects in-place edits to
+ * the same IPicture handle without decoding the whole image each frame. */
+static unsigned vb6_ZoomSampleBitmapBits(HBITMAP hbm, int w, int h) {
+    HDC mem;
+    HGDIOBJ old;
+    unsigned hash = 2166136261u;
+    int i, j;
+    if (!hbm || w <= 0 || h <= 0) return 0;
+    mem = CreateCompatibleDC(NULL);
+    if (!mem) return 0;
+    old = SelectObject(mem, hbm);
+    if (old) {
+        for (j = 0; j < 4; j++) {
+            for (i = 0; i < 4; i++) {
+                int x = (int)((long long)i * (w - 1) / 3);
+                int y = (int)((long long)j * (h - 1) / 3);
+                COLORREF c = GetPixel(mem, x, y);
+                hash ^= (unsigned)c;
+                hash *= 16777619u;
+            }
+        }
+        SelectObject(mem, old);
+    }
+    DeleteDC(mem);
+    return hash;
+}
+
+static int vb6_ZoomSourceSig(IPicture* pPic, void** outHandle,
+                             int* outW, int* outH, unsigned* outHash) {
+    OLE_HANDLE hOle = 0;
+    OLE_XSIZE_HIMETRIC hmW = 0;
+    OLE_YSIZE_HIMETRIC hmH = 0;
+    unsigned hash = 2166136261u;
+    *outHandle = NULL; *outW = 0; *outH = 0; *outHash = 0;
+    if (!pPic || FAILED(pPic->lpVtbl->get_Handle(pPic, &hOle)) || !hOle) return 0;
+    pPic->lpVtbl->get_Width(pPic, &hmW);
+    pPic->lpVtbl->get_Height(pPic, &hmH);
+    *outHandle = (void*)(UINT_PTR)hOle;
+    *outW = (int)hmW;
+    *outH = (int)hmH;
+    hash ^= (unsigned)(UINT_PTR)hOle; hash *= 16777619u;
+    hash ^= (unsigned)hmW; hash *= 16777619u;
+    hash ^= (unsigned)hmH; hash *= 16777619u;
+    {
+        DWORD ot = GetObjectType((HGDIOBJ)(UINT_PTR)hOle);
+        if (ot == OBJ_BITMAP) {
+            BITMAP bm;
+            memset(&bm, 0, sizeof(bm));
+            if (GetObjectW((HGDIOBJ)(UINT_PTR)hOle, sizeof(bm), &bm)) {
+                hash ^= vb6_ZoomSampleBitmapBits((HBITMAP)(UINT_PTR)hOle, bm.bmWidth, bm.bmHeight);
+            }
+        } else if (ot != OBJ_METAFILE && ot != OBJ_ENHMETAFILE) {
+            ICONINFO ii;
+            memset(&ii, 0, sizeof(ii));
+            if (GetIconInfo((HICON)(UINT_PTR)hOle, &ii)) {
+                HBITMAP hb = ii.hbmColor ? ii.hbmColor : ii.hbmMask;
+                if (hb) {
+                    BITMAP bm;
+                    memset(&bm, 0, sizeof(bm));
+                    if (GetObjectW(hb, sizeof(bm), &bm))
+                        hash ^= vb6_ZoomSampleBitmapBits(hb, bm.bmWidth, bm.bmHeight);
+                }
+                if (ii.hbmColor) DeleteObject(ii.hbmColor);
+                if (ii.hbmMask) DeleteObject(ii.hbmMask);
+            }
+        }
+    }
+    *outHash = hash;
+    return 1;
+}
+
 void vb6_ZoomInvalidate(void* hwndV) {
     HWND hw = (HWND)hwndV;
     vb6_ZoomRaster* r;
@@ -786,8 +1109,9 @@ void vb6_ZoomInvalidate(void* hwndV) {
     r = (vb6_ZoomRaster*)GetPropW(hw, L"VB6_ZoomRaster");
     if (!r) return;
     KillTimer(hw, VB6_ZOOM_TIMER_ID);
+    vb6_ZoomClearCaches(r);
     if (r->master) DeleteObject(r->master);
-    if (r->cache) DeleteObject(r->cache);
+    r->masterBits = NULL;
     free(r);
     RemovePropW(hw, L"VB6_ZoomRaster");
 }
@@ -797,6 +1121,8 @@ static vb6_ZoomRaster* vb6_ZoomState(HWND hw) {
     if (!r) {
         r = (vb6_ZoomRaster*)calloc(1, sizeof(*r));
         if (!r) return NULL;
+        r->cacheQ = -1;
+        r->activeSlot = -1;
         if (!SetPropW(hw, L"VB6_ZoomRaster", (HANDLE)r)) { free(r); return NULL; }
         /* Optional initial scroll offset for WM_PAINT 1:1 cache blit. */
         {
@@ -813,7 +1139,8 @@ static vb6_ZoomRaster* vb6_ZoomState(HWND hw) {
 
 /* get_Type dispatch: decode BITMAP/ICON once into a native-size 32bpp top-down
    DIB via IPicture::Render; METAFILE is never rasterized. */
-static int vb6_ZoomBuildMaster(vb6_ZoomRaster* r, IPicture* pPic, HDC refDc) {
+static int vb6_ZoomBuildMaster(vb6_ZoomRaster* r, IPicture* pPic, HDC refDc,
+                               unsigned sigHash, void* sigHandle, int sigW, int sigH) {
     OLE_XSIZE_HIMETRIC hmW = 0;
     OLE_YSIZE_HIMETRIC hmH = 0;
     SHORT picType = 0;
@@ -875,24 +1202,41 @@ static int vb6_ZoomBuildMaster(vb6_ZoomRaster* r, IPicture* pPic, HDC refDc) {
     }
     if (r->master) DeleteObject(r->master);
     r->master = dib;
+    r->masterBits = bits;
     r->natW = natW;
     r->natH = natH;
     r->masterBpp = 32;
     r->srcPic = (void*)pPic;
-    r->cacheW = 0;
-    r->cacheH = 0;
+    r->sigHash = sigHash;
+    r->sigHandle = sigHandle;
+    r->sigW = sigW;
+    r->sigH = sigH;
+    r->sigChecked = 1;
+    r->redecs++;
+    vb6_ZoomClearCaches(r);
     return 1;
 }
 
-/* Resample master (or its source sub-rect) into target-size cache DIB. */
+/* Resample master (or its source sub-rect) into LRU-cached target-size DIB.
+ * Returns 1 on LRU hit or successful build, 0 on failure. */
 static int vb6_ZoomBuildCache(vb6_ZoomRaster* r, int q, HDC refDc) {
     HBITMAP dib;
+    void* dstBits = NULL;
     HDC dstMem, srcMem;
     HGDIOBJ oldDst, oldSrc;
     int ok = 0;
     if (!r || !r->master || r->cacheW <= 0 || r->cacheH <= 0) return 0;
-    dib = vb6_ZoomMakeDib(r->cacheW, r->cacheH, NULL);
-    if (!dib) return 0;
+    if (vb6_ZoomFindCache(r, r->cacheW, r->cacheH, q,
+                          r->srcX, r->srcY, r->srcW, r->srcH)) {
+        r->lastCacheHit = 1;
+        r->cacheHits++;
+        r->lastSseTaps = 0;
+        return 1;
+    }
+    r->lastCacheHit = 0;
+    r->cacheMisses++;
+    dib = vb6_ZoomMakeDib(r->cacheW, r->cacheH, &dstBits);
+    if (!dib || !dstBits) { if (dib) DeleteObject(dib); return 0; }
     dstMem = CreateCompatibleDC(refDc);
     srcMem = CreateCompatibleDC(refDc);
     if (!dstMem || !srcMem) {
@@ -903,6 +1247,7 @@ static int vb6_ZoomBuildCache(vb6_ZoomRaster* r, int q, HDC refDc) {
     }
     oldDst = SelectObject(dstMem, dib);
     oldSrc = SelectObject(srcMem, r->master);
+    r->lastSseTaps = 0;
 
     if (q == VB6_ZOOM_Q_HIGH) {
         vb6_ZoomGdiPlusInit();
@@ -925,14 +1270,31 @@ static int vb6_ZoomBuildCache(vb6_ZoomRaster* r, int q, HDC refDc) {
                 g_vb6ZoomGdiPlus.deleteGraphics(g);
             }
         }
-        if (!ok) q = VB6_ZOOM_Q_HALFTONE;   /* deterministic zero-dependency fallback */
+        /* b999: GDI+ unavailable -> SSE2 Catmull-Rom bicubic (quality preserved,
+         * zero external dependency). Only HALFTONE if SSE2 itself is absent. */
+        if (!ok && vb6_ZoomResampleSSE2(4, (const unsigned char*)r->masterBits,
+                r->natW, r->natH, r->srcX, r->srcY, r->srcW, r->srcH,
+                (unsigned char*)dstBits, r->cacheW, r->cacheH)) {
+            ok = 1;
+            r->lastSseTaps = 4;
+        }
+        if (!ok) q = VB6_ZOOM_Q_HALFTONE;
+    }
+    if (!ok && q == VB6_ZOOM_Q_FAST) {
+        /* b999: SSE2 bilinear interactive preview. */
+        if (vb6_ZoomResampleSSE2(2, (const unsigned char*)r->masterBits,
+                r->natW, r->natH, r->srcX, r->srcY, r->srcW, r->srcH,
+                (unsigned char*)dstBits, r->cacheW, r->cacheH)) {
+            ok = 1;
+            r->lastSseTaps = 2;
+        }
     }
     if (!ok) {
         if (q == VB6_ZOOM_Q_HALFTONE) {
             SetStretchBltMode(dstMem, HALFTONE);
             SetBrushOrgEx(dstMem, 0, 0, NULL);
         } else {
-            /* Fast interactive and exact-integer nearest neighbour. */
+            /* COLORONCOLOR fallback (nearest-neighbour / no-SSE2). */
             SetStretchBltMode(dstMem, COLORONCOLOR);
         }
         ok = StretchBlt(dstMem, 0, 0, r->cacheW, r->cacheH,
@@ -943,9 +1305,7 @@ static int vb6_ZoomBuildCache(vb6_ZoomRaster* r, int q, HDC refDc) {
     DeleteDC(dstMem);
     DeleteDC(srcMem);
     if (!ok) { DeleteObject(dib); return 0; }
-    if (r->cache) DeleteObject(r->cache);
-    r->cache = dib;
-    r->cacheQ = q;
+    vb6_ZoomPutCache(r, dib, q, r->srcX, r->srcY, r->srcW, r->srcH);
     return 1;
 }
 
@@ -1009,6 +1369,7 @@ int vb6_ZoomRenderPicture(void* hwndV, void* dcV, void* pPicV,
     HDC refDc;
     DWORD now, quiet;
     int q, changed;
+    int oldSx, oldSy, oldSw, oldSh;
     if (!hw || !dc || !pPic || dstW <= 0 || dstH <= 0) return 0;
     if (getenv("C3_NO_ZOOM_LAYER")) return 0;  /* A/B diagnostic only */
     /* Printer DC exception: driver does the stretching via Render/world xform. */
@@ -1020,9 +1381,32 @@ int vb6_ZoomRenderPicture(void* hwndV, void* dcV, void* pPicV,
     if (!r) return 0;
     refDc = GetDC(hw);
     if (!refDc) return 0;
-    if (r->srcPic != (void*)pPic || !r->master) {
-        if (!vb6_ZoomBuildMaster(r, pPic, refDc)) { ReleaseDC(hw, refDc); return 0; }
+
+    /* b999: detect in-place edits to the same IPicture's underlying bitmap. */
+    if (!getenv("C3_NO_ZOOM_SIG")) {
+        void* hNow = NULL;
+        int wNow = 0, hNow2 = 0;
+        unsigned sigNow = 0;
+        vb6_ZoomSourceSig(pPic, &hNow, &wNow, &hNow2, &sigNow);
+        if (!r->sigChecked || r->sigHandle != hNow || r->sigW != wNow
+            || r->sigH != hNow2 || r->sigHash != sigNow) {
+            if (!vb6_ZoomBuildMaster(r, pPic, refDc, sigNow, hNow, wNow, hNow2)) {
+                ReleaseDC(hw, refDc);
+                return 0;
+            }
+        }
     }
+    if (r->srcPic != (void*)pPic || !r->master) {
+        void* hNow = NULL;
+        int wNow = 0, hNow2 = 0;
+        unsigned sigNow = 0;
+        vb6_ZoomSourceSig(pPic, &hNow, &wNow, &hNow2, &sigNow);
+        if (!vb6_ZoomBuildMaster(r, pPic, refDc, sigNow, hNow, wNow, hNow2)) {
+            ReleaseDC(hw, refDc);
+            return 0;
+        }
+    }
+    oldSx = r->srcX; oldSy = r->srcY; oldSw = r->srcW; oldSh = r->srcH;
     if (srcW <= 0 || srcH <= 0) {
         r->srcX = 0; r->srcY = 0; r->srcW = r->natW; r->srcH = r->natH;
     } else {
@@ -1031,7 +1415,9 @@ int vb6_ZoomRenderPicture(void* hwndV, void* dcV, void* pPicV,
     if (!useScroll && dstW == r->natW && dstH == r->natH
         && srcW <= 0 && srcH <= 0) { ReleaseDC(hw, refDc); return 0; }
     r->dstW = dstW; r->dstH = dstH; r->useScroll = useScroll;
-    changed = (r->cacheW != dstW || r->cacheH != dstH || r->cacheQ < 0);
+    changed = (r->cacheW != dstW || r->cacheH != dstH || r->cacheQ < 0
+               || r->srcX != oldSx || r->srcY != oldSy
+               || r->srcW != oldSw || r->srcH != oldSh);
     if (changed) { r->cacheW = dstW; r->cacheH = dstH; }
     now = GetTickCount();
     quiet = r->lastZoomMs ? (now - r->lastZoomMs) : (DWORD)VB6_ZOOM_REFINE_MS;
@@ -1049,20 +1435,26 @@ int vb6_ZoomRenderPicture(void* hwndV, void* dcV, void* pPicV,
         q = VB6_ZOOM_Q_HIGH;
         r->pendingHigh = 0;
     } else if (changed && quiet < VB6_ZOOM_REFINE_MS) {
-        q = VB6_ZOOM_Q_FAST;      /* continuous wheel zoom */
+        q = VB6_ZOOM_Q_FAST;      /* continuous wheel zoom (SSE2 bilinear) */
         r->pendingHigh = 1;
         SetTimer(hw, VB6_ZOOM_TIMER_ID, VB6_ZOOM_REFINE_MS + 10u, NULL);
     } else {
         q = VB6_ZOOM_Q_HIGH;      /* paused / first paint: high quality */
         r->pendingHigh = 0;
     }
+    r->lastCacheHit = 1;
     if (changed || q != r->cacheQ || !r->cache)
         vb6_ZoomBuildCache(r, q, refDc);
     vb6_ZoomBlitCache(r, dc, dstX, dstY, useScroll, refDc);
     if (getenv("C3_ZOOM_TRACE")) {
-        printf("[C3_ZOOM] master=%dx%d bpp=%d cache=%dx%d q=%d scroll=%d,%d ref=%d\n",
+        int used = 0, i;
+        for (i = 0; i < VB6_ZOOM_MAX_CACHE; i++)
+            if (r->slots[i].bmp) used++;
+        printf("[C3_ZOOM] master=%dx%d bpp=%d cache=%dx%d q=%d scroll=%d,%d ref=%d "
+               "hit=%d lru=%d/%d sse=%d redec=%d\n",
                r->natW, r->natH, r->masterBpp, r->cacheW, r->cacheH, r->cacheQ,
-               r->scrollX, r->scrollY, useScroll);
+               r->scrollX, r->scrollY, useScroll,
+               r->lastCacheHit, used, VB6_ZOOM_MAX_CACHE, r->lastSseTaps, r->redecs);
         fflush(stdout);
     }
     ReleaseDC(hw, refDc);

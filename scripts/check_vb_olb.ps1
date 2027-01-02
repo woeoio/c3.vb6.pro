@@ -465,9 +465,47 @@ if (-not $rt.Contains('b998_zoom_fonts_dash_shape')) { $bad += 'R13 Shape998 cod
 if (-not $rt.Contains('B998-DONE')) { $bad += 'R13 B998-DONE expected output missing in tests/run_tests.ps1' }
 if (-not $rt.Contains('C3_ZOOM_TRACE=1')) { $bad += 'R13 run_tests.ps1 must set C3_ZOOM_TRACE=1 for b998' }
 
+# ---- R14: b999 Zoom 8-slot LRU + SSE2 resampler + source-pixel fingerprint ----
+foreach ($d in @(
+    '#define VB6_ZOOM_MAX_CACHE   8',
+    'static void vb6_ZoomClearCaches(vb6_ZoomRaster* r)',
+    'static int vb6_ZoomFindCache(vb6_ZoomRaster* r, int w, int h, int q,',
+    'static int vb6_ZoomPutCache(vb6_ZoomRaster* r, HBITMAP bmp, int q,',
+    'static int vb6_ZoomSse2Available(void)',
+    'static int vb6_ZoomResampleSSE2(int taps, const unsigned char* srcBits,',
+    'vb6_ZoomMakeTaps(vb6_ZoomMapCoord(x, dw, srcW), srcW, taps, &xt[x]);',
+    'vb6_ZoomResampleSSE2(4, (const unsigned char*)r->masterBits,',
+    'vb6_ZoomResampleSSE2(2, (const unsigned char*)r->masterBits,',
+    'getenv("C3_NO_ZOOM_GDIPLUS")',
+    'static unsigned vb6_ZoomSampleBitmapBits(HBITMAP hbm, int w, int h)',
+    'static int vb6_ZoomSourceSig(IPicture* pPic, void** outHandle,',
+    'vb6_ZoomSourceSig(pPic, &hNow, &wNow, &hNow2, &sigNow);',
+    'hit=%d lru=%d/%d sse=%d redec=%d')) {
+    if (-not $picProp.Contains($d)) { $bad += ('R14 vb6forms_picture_prop.c missing: ' + $d) }
+}
+$rc999Text = Get-Content -LiteralPath (Join-Path $root 'src\driver\c3rtl.rc') -Raw
+if (-not $rc999Text.Contains('re-embed touch b999')) { $bad += 'R14 c3rtl.rc re-embed note missing' }
+foreach ($f in @('tests\b999_zoom_cache_sig\b999.vbp','tests\b999_zoom_cache_sig\Form999.frm',
+                 'tests\b999_zoom_cache_sig\Mod999.bas','tests\b999_zoom_cache_sig\Shape999.bas',
+                 'tests\b999_zoom_cache_sig\red999.bmp')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { $bad += ('R14 fixture missing: ' + $f) }
+}
+$form999Path = Join-Path $root 'tests\b999_zoom_cache_sig\Form999.frm'
+if (Test-Path -LiteralPath $form999Path) {
+    $form999Text = Get-Content -LiteralPath $form999Path -Raw
+    foreach ($d in @('p.Handle', 'SetPixel memDC, 0, 0, &H00FF00&')) {
+        if (-not $form999Text.Contains($d)) { $bad += ('R14 Form999.frm missing: ' + $d) }
+    }
+}
+if (-not $rt.Contains('b999_zoom_cache_sig\b999.vbp')) { $bad += 'R14 fixture vbp not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('b999_zoom_cache_sig_shape')) { $bad += 'R14 Shape999 codegen-note not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('C3_NO_ZOOM_GDIPLUS=1')) { $bad += 'R14 GDI+ off run not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('hit=1 lru=3/8')) { $bad += 'R14 LRU hit needle missing in tests/run_tests.ps1' }
+if (-not $rt.Contains('B999-DONE')) { $bad += 'R14 B999-DONE expected output missing in tests/run_tests.ps1' }
+
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum, R9 remaining boundaries, R10 Printer optional members, R11 Printer remaining properties + Scale, R12 per-slot Printer/DEVMODE/draw wiring + Set Forms collection, R13 per-device font cache + Zoom raster layer + wide dashed pen)"
+Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture, R7 late-bound objects, R8 _NewEnum, R9 remaining boundaries, R10 Printer optional members, R11 Printer remaining properties + Scale, R12 per-slot Printer/DEVMODE/draw wiring + Set Forms collection, R13 per-device font cache + Zoom raster layer + wide dashed pen, R14 Zoom LRU/SSE2/source fingerprint)"
 exit 0

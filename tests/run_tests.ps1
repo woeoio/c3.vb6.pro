@@ -9161,6 +9161,35 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     ) @(
         'vb6_ComCall(Printer, L"Line"'
     )
+    # b999: Zoom 层三条残留收口 —— 8 档 LRU 多档缓存、SSE2 双线性交互预览与
+    # GDI+ 缺失时的 SSE2 Catmull-Rom 高质量软件回落、同一 IPicture 底层像素就地
+    # 修改的指纹重解码。判据全部 DPI 无关（只钉 hit/lru/sse/redec 与质量档）。
+    $b999Expected = @(
+        "B999-DONE",
+        " q=2 scroll=8,4 ref=1 hit=0 lru=1/8",
+        " q=0 scroll=8,4 ref=1 hit=0 lru=2/8 sse=2 redec=1",
+        " hit=1 lru=3/8 sse=0",
+        " hit=0 lru=1/8 sse=0 redec=2"
+    )
+    $b999Env = 'C3_NO_PRINT_DIALOG=1;C3_ZOOM_TRACE=1;C3_ZOOM_SCROLL=8,4'
+    Test-Vbp 'b999_zoom_cache_sig' "$Tests\b999_zoom_cache_sig\b999.vbp" $b999Expected -Env $b999Env
+    Test-Vbp 'b999_zoom_cache_sig_x86' "$Tests\b999_zoom_cache_sig\b999.vbp" $b999Expected -Arch "x86" -Env $b999Env
+    # GDI+ 关闭时高质量档必须走 SSE2 Catmull-Rom (sse=4), 不降级 HALFTONE。
+    $b999NoGdiExpected = @(
+        "B999-DONE",
+        " q=2 scroll=8,4 ref=1 hit=0 lru=1/8 sse=4 redec=1",
+        " q=0 scroll=8,4 ref=1 hit=0 lru=2/8 sse=2 redec=1",
+        " hit=1 lru=3/8 sse=0",
+        " hit=0 lru=1/8 sse=4 redec=2"
+    )
+    Test-Vbp 'b999_zoom_cache_sig_nogdiplus' "$Tests\b999_zoom_cache_sig\b999.vbp" $b999NoGdiExpected -Env "$b999Env;C3_NO_ZOOM_GDIPLUS=1"
+    Test-CodegenNote "b999_zoom_cache_sig_shape" @("$Tests\b999_zoom_cache_sig\Shape999.bas") @(
+        'vb6_Printer_DrawSetWidth((int32_t)(3));',
+        'vb6_Printer_DrawSetStyle((int32_t)(1));',
+        'vb6_Printer_Line('
+    ) @(
+        'vb6_ComCall(Printer, L"Line"'
+    )
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204

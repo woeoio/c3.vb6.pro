@@ -6,6 +6,7 @@
 // (re-embed touch b995: _Printer optional members KillDoc/PaintPicture/ScaleX/ScaleY/TextWidth/TextHeight in static Printer.<member> mapping and late-bound Invoke)
 // (re-embed touch b996: _Printer remaining props Page/FontCount/Fonts/TwipsPerPixelX/Y/DriverName + Font*/Scale*/DrawStyle/FillStyle/FillColor/DrawMode/Orientation/PaperSize/Zoom/PaperBin/ColorMode/Duplex/TrackDefault/RightToLeft/Font + Scale method, static Printer.<member> and late-bound Invoke)
 // (re-embed touch b997: per-slot Printer state (Printers(i) own device/job), DEVMODE setup props + Zoom transform, draw-state consumed by PSet/Line/Circle (ROP2/pen style/fill brush), Font HFONT in drawing, Set x = Forms collection object)
+// (re-embed touch b999: Zoom 8-slot LRU cache + SSE2 bilinear/Catmull-Rom software resampler + source-pixel fingerprint re-decode)
 // (re-embed touch b998: per-device Printer Fonts/FontCount cache, IPicture Zoom raster layer (get_Type master DIB + resampled cache + 150ms refine + nearest integer zoom + scroll offset), wide-pen DrawStyle dashed self-draw)
 // (re-embed touch b994: VB boundary fixes - Licenses._NewEnum, Printer late-bound PSet/Line/Circle/Point/Cls, raw Set x=Screen/Printer/Printers IDispatch singletons, Printers.Count/Item via EnumPrintersW + per-index Printer objects)
 // 2026-12-10 (b734 第三十三刀): ScaleWidth / ScaleHeight 的出口型别 int32_t → **float**
