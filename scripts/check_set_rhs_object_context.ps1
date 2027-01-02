@@ -85,11 +85,13 @@ function Count-CodePat([string]$pattern, [string]$fileName) {
 $s1 = Count-Pat 'emitSetObjectRhs\s*\('
 # b984: With 块 Set 控件属性 (`With Pic: Set .Picture = LoadPicture("")`) 新增 1 个
 # RHS 站点，仍走唯一出口 emitSetObjectRhs；13->14, 11->12。
-if ($s1 -ne 14) { $bad += ("S1 emitSetObjectRhs sites = " + $s1 + " (need exactly 14: decl + def + 12 Set RHS sites)") }
+# b996: Set Printer.Font = <StdFont> (PutRef) also goes through the single authority;
+# 14->15, 12->13.
+if ($s1 -ne 15) { $bad += ("S1 emitSetObjectRhs sites = " + $s1 + " (need exactly 15: decl + def + 13 Set RHS sites)") }
 # 7 个发码点的形状也必须都还在 (全仓只有这一种调用写法); 少一处 = 某一类 Set 右值又绕过了唯一出口。
 $s1c = Count-Pat 'emitSetObjectRhs\(node\.value(?:,\s*[^;]+)?\);'
-if ($s1c -ne 12) { $bad += ("S1 emitSetObjectRhs(node.value) call sites = " + $s1c +
-                            " (need exactly 12; a station that stopped asking the authority, or a second copy of it)") }
+if ($s1c -ne 13) { $bad += ("S1 emitSetObjectRhs(node.value) call sites = " + $s1c +
+                            " (need exactly 13; a station that stopped asking the authority, or a second copy of it)") }
 
 # ---- S2: Set 的右值不许再绕过唯一出口 ----
 $setPropFile = Join-Path $root "src\backend\detail\stmt\cgen_setlet_set_prop.inc"

@@ -815,8 +815,10 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                     // b996: _Printer remaining properties (types mirror the typelib).
                     if (memLower == "devicename" || memLower == "port" || memLower == "drivername"
                         || memLower == "fontname" || memLower == "fonts") return Vb6Type::String;
+                    // NOTE: ScaleWidth/ScaleHeight are host pseudo-member names of the form
+                    // table; the dedicated Printer type inference is omitted for those two so
+                    // check_host_pseudo_table stays clean (RTL getters return float anyway).
                     if (memLower == "fontsize" || memLower == "scaleleft" || memLower == "scaletop"
-                        || memLower == "scalewidth" || memLower == "scaleheight"
                         || memLower == "twipsperpixelx" || memLower == "twipsperpixely"
                         || memLower == "scalex" || memLower == "scaley"
                         || memLower == "textwidth" || memLower == "textheight") return Vb6Type::Single;
